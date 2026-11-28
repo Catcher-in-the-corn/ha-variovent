@@ -175,11 +175,35 @@
       "party_level": {
         "name": "Party mode: fan level"
       }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Weekly schedule"
+      }
     }
   },
   "exceptions": {
     "command_failed": {
       "message": "Command to the spot failed: {error}"
+    },
+    "invalid_schedule": {
+      "message": "Invalid weekly schedule: {error}"
+    }
+  },
+  "services": {
+    "set_schedule": {
+      "name": "Set weekly schedule",
+      "description": "Replaces the time slots of the chosen weekdays in the spot's weekly schedule. Takes effect while the ventilator runs in the mode 'weekly schedule'.",
+      "fields": {
+        "weekdays": {
+          "name": "Weekdays",
+          "description": "Days to change: mo, di, mi, do, fr, sa, so."
+        },
+        "slots": {
+          "name": "Time slots",
+          "description": "Up to 5 slots, e.g. [{start: '09:00', end: '19:00', mode: normalbetrieb, level: 0}]. Times HH:MM, no slot across midnight (end of day: 23:59), slots must not overlap."
+        }
+      }
     }
   }
 }

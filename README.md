@@ -17,9 +17,34 @@ Per ventilator (DUO-Live, DUO-Smart, MONO-Smart, Silent variants):
 | Select *Fan level* | 0–4 |
 | Sensors | temperature (2nd temperature on DUO-Live), humidity, air quality (value + good/moderate/poor), active operating mode, hours until filter change, operating hours, radio signal |
 | Binary sensors | filter change due, fault |
+| Calendar *Weekly schedule* | the spot's weekly schedule (up to 5 time slots per day with mode and fan level) as calendar events; full plan in the attribute `schedule` |
 | Numbers (configuration) | settings of the operating modes, as in the spot's settings dialogs: *humidity extraction* (raise level above X %, by N levels, exhaust air above Y %, back below Z %), *air quality* (raise level above X, back below Y), *exhaust air* (leave below X % humidity), *party* (duration, fan level) |
 
 For the spot: number of error messages, available firmware.
+
+### Changing the weekly schedule
+
+Action `variovent.set_schedule` replaces the slots of the chosen weekdays (target: the ventilator's
+*Weekly schedule* calendar):
+
+```yaml
+action: variovent.set_schedule
+target:
+  entity_id: calendar.zimmer_tim_tims_zimmer_wochenplan
+data:
+  weekdays: [sa, so]
+  slots:
+    - {start: "00:00", end: "09:00", mode: normalbetrieb, level: 1}
+    - {start: "09:00", end: "19:00", mode: normalbetrieb, level: 0}
+    - {start: "19:00", end: "23:59", mode: normalbetrieb, level: 1}
+```
+
+Checked like the spot's web UI before anything is sent: times `HH:MM`, no slot across midnight
+(end of day is `23:59`, `24:00` is accepted), slots must not overlap, at most 5 per day, mode and
+level must be allowed for the device (no level 0/4 in air-quality or humidity mode). Only the
+schedule is written – not the current mode or fan level. Afterwards the schedule is read back and
+the action fails if the spot did not store it. The schedule is only followed while the ventilator
+runs in the mode *weekly schedule*; DUO partners take over the change.
 
 Like the spot's web UI, room sensors are reported as *unavailable* while a ventilator is
 switched off – the device does not measure then and the last values would be stale.

@@ -1,0 +1,25 @@
+set_schedule:
+  target:
+    entity:
+      integration: variovent
+      domain: calendar
+  fields:
+    weekdays:
+      required: true
+      example: '["sa"]'
+      selector:
+        select:
+          multiple: true
+          options:
+            - mo
+            - di
+            - mi
+            - do
+            - fr
+            - sa
+            - so
+    slots:
+      required: true
+      example: '[{"start": "09:00", "end": "19:00", "mode": "normalbetrieb", "level": 0}]'
+      selector:
+        object:

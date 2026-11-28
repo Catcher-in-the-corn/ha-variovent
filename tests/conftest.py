@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -25,6 +26,8 @@ class FakeSpot:
         self.stale_session_calls = 0  # next N session calls fail like after a login elsewhere
         self.denied: set[str] = set()  # methods the user has no right for
         self.logins = 0
+        self.schedules: dict[int, Any] = {}  # uid -> stored liste_zeitplaene (written by the integration)
+        self.discard_schedule = False  # accept schedule writes but keep the old values (seen live)
 
     async def raw_call(self, client, service, method: str, params):  # noqa: ANN001
         from custom_components.variovent.pyvariovent.exceptions import CannotConnect
@@ -62,7 +65,18 @@ class FakeSpot:
             "fehlermeldungenReadCount": "error_count",
             "versionInfosRead": "versions",
         }
-        return parse_response(_load(responses.get(method, "ping")))
+        if method == "lueftungsgeraeteZeitplaeneUndLuefterstufeUpdate" and not self.discard_schedule:
+            for device in params[0][1].items:
+                self.schedules[device.fields[12]] = device.fields[6].fields[54]
+        result = parse_response(_load(responses.get(method, "ping")))
+        if method in ("lueftungsgeraeteReadRange", "lueftungsgeraeteReadByUids") and self.schedules:
+            from custom_components.variovent.pyvariovent.client import find_all
+
+            for device in find_all(result, "Lueftungsgeraet"):
+                stored = self.schedules.get(device.fields[12])
+                if stored is not None:
+                    device.fields[6].fields[54] = copy.deepcopy(stored)
+        return result
 
 
 @pytest.fixture(autouse=True)

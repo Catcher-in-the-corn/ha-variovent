@@ -19,8 +19,9 @@ from pyvariovent.gwt import (
     build_request,
     long_to_b64,
     parse_response,
+    unbox,
 )
-from pyvariovent.models import AIR_QUALITY_MODERATE, OperatingMode, Ventilator
+from pyvariovent.models import AIR_QUALITY_MODERATE, P, WEEKDAYS, Z, OperatingMode, ScheduleSlot, Ventilator
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -166,3 +167,80 @@ def test_exception_response() -> None:
 
 def test_js_array_parser() -> None:
     assert _parse_js_array("[1,'a',\"b\\u00E4\",[2]].concat([3])") == [1, "a", "bä", [2], 3]
+
+
+# ---------------------------------------------------------------------- weekly schedule
+
+def test_schedule_is_read(ventilators: list[Ventilator]) -> None:
+    v = ventilators[0]
+    assert v.schedule["mo"] == [
+        ScheduleSlot("00:00", "06:00", "normalbetrieb", 0),
+        ScheduleSlot("06:00", "07:50", "normalbetrieb", 1),
+        ScheduleSlot("07:50", "23:59", "normalbetrieb", 0),
+    ]
+    assert set(v.schedule) == set(WEEKDAYS)
+
+
+def test_schedule_day_is_written_only_for_that_day(ventilators: list[Ventilator]) -> None:
+    v = ventilators[0]
+    before = v.schedule
+    v.with_schedule_day("sa", [
+        ScheduleSlot("09:00", "19:00", "normalbetrieb", 0),
+        ScheduleSlot("00:00", "09:00", "normalbetrieb", 1),
+        ScheduleSlot("19:00", "24:00", "normalbetrieb", 1),  # 24:00 = end of day
+    ])
+    assert v.schedule["sa"] == [
+        ScheduleSlot("00:00", "09:00", "normalbetrieb", 1),
+        ScheduleSlot("09:00", "19:00", "normalbetrieb", 0),
+        ScheduleSlot("19:00", "23:59", "normalbetrieb", 1),
+    ]
+    assert {d: s for d, s in v.schedule.items() if d != "sa"} == {d: s for d, s in before.items() if d != "sa"}
+    z = next(z for z in v.params.fields[P.SCHEDULES].items if z.fields[Z.WEEKDAY] == "sa")
+    assert z.fields[Z.START + 4] == "19:00:00" and z.fields[Z.END + 4] == "23:59:00"
+    assert [unbox(z.fields[Z.ACTIVE + n]) for n in range(5)] == [1, 1, 1, 0, 0]
+    assert isinstance(z.fields[Z.LEVEL], JShort) and isinstance(z.fields[Z.ACTIVE], JShort)
+
+
+@pytest.mark.parametrize(
+    ("slots", "message"),
+    [
+        ([ScheduleSlot("08:00", "12:00", "normalbetrieb", 1), ScheduleSlot("11:00", "13:00", "normalbetrieb", 1)], "overlap"),
+        ([ScheduleSlot("19:00", "07:00", "normalbetrieb", 1)], "before end"),
+        ([ScheduleSlot("10:00", "10:00", "normalbetrieb", 1)], "before end"),
+        ([ScheduleSlot("9:00", "10:00", "normalbetrieb", 1)], "invalid time"),
+        ([ScheduleSlot("09:00", "25:00", "normalbetrieb", 1)], "invalid time"),
+        ([ScheduleSlot("09:00", "10:00", "wochenplan", 1)], "not available"),
+        ([ScheduleSlot("09:00", "10:00", "luftguete", 4)], "not allowed"),
+        ([ScheduleSlot(f"{h:02d}:00", f"{h:02d}:30", "normalbetrieb", 1) for h in range(6)], "at most 5"),
+    ],
+)
+def test_invalid_schedule_rejected(ventilators: list[Ventilator], slots, message: str) -> None:
+    v = ventilators[0]
+    before = v.schedule
+    with pytest.raises(ValueError, match=message):
+        v.with_schedule_day("mo", slots)
+    assert v.schedule == before  # nothing half-written
+
+
+def test_unknown_weekday_rejected(ventilators: list[Ventilator]) -> None:
+    with pytest.raises(ValueError, match="weekday"):
+        ventilators[0].with_schedule_day("montag", [])
+
+
+def test_request_roundtrip_of_schedule(ventilators: list[Ventilator]) -> None:
+    """A device with a changed schedule survives serialization (codec symmetry)."""
+    v = ventilators[0]
+    raw = v.with_schedule_day("sa", [ScheduleSlot("09:00", "19:00", "normalbetrieb", 0)])
+    payload = build_request(
+        "http://spot/zsalivespotwebapp/",
+        MAIN_SERVICE[1],
+        MAIN_SERVICE[2],
+        "lueftungsgeraeteZeitplaeneUndLuefterstufeUpdate",
+        [(SIG_VECTOR, JList([raw]))],
+    )
+    strings, rest = _reread(payload)
+    data = [t if not t.lstrip("-").isdigit() else int(t) for t in reversed(rest[6:])]
+    decoded = ResponseReader([*data, strings, 0, 7]).read_object()
+    again = Ventilator(decoded.items[0])
+    assert again.schedule == v.schedule
+    assert again.as_dict() == v.as_dict()
