@@ -1,12 +1,45 @@
-# Direct-database path (design, not yet implemented)
+# Direct-database path
 
-A design sketch for talking to the spot's MySQL database directly instead of
-through its GWT web app. This replaces nothing today — `pyvariovent`'s GWT-RPC
-client stays the supported path. This document explains *why* a direct path is
-possible, *what* it would need, and the *safety rules* any implementation of
-it must follow. It contains no manufacturer source code; table and column
-names are the same kind of derived fact already published in
-[`field-names.md`](field-names.md).
+Talking to the spot's MySQL database directly instead of through its GWT web
+app. **Reading is implemented** (0.6.0, `pyvariovent/db.py`, opt-in via the
+integration options); **writing is still a design** and goes through the
+GWT-RPC client. This document explains *why* a direct path is possible, how
+the read path reproduces the web app, what writing would still need, and the
+*safety rules* any implementation must follow. It contains no manufacturer
+source code; table and column names are the same kind of derived fact already
+published in [`field-names.md`](field-names.md).
+
+## Read path (implemented)
+
+`SpotDatabase` runs only `SELECT`s and builds the very DTOs the web app would
+send (`Lueftungsgeraet`, `LueftungsgeraetParameter`, `Zeitplan`), so the rest
+of `pyvariovent` — models, entities, tests — is unchanged. Field order and Java
+types come from `dto_fields.py`, generated from `field-names.md` by
+`scripts/gen_dto_fields.py`.
+
+The web app does not hand out the raw rows. Its device-list read applies these
+rules, which the reader repeats (verified field by field against a live spot):
+
+- **Service fields zeroed.** 47 parameter fields (fan PWM tables, routes,
+  radio thresholds, silent switch time, condensate protection, second-room
+  pressure fields) are sent as 0 in the list read (`ZEROED_IN_LIST_READ`).
+- **Filter interval sign.** `filterwechselintervall` is negated unless a
+  filter-change message exists — the sign tells the UI whether a change is due.
+- **Alarm flags from messages.** Sensor/fan "ok" flags are forced to 1 and
+  alarm flags to 0 unless a *relevant* message of the matching kind exists
+  (smoke defect/alarm, temperature/humidity defect, temperature alarm, fan
+  defect, frost alarm; `MESSAGE_OVERRIDES`). A message is relevant when
+  `anzahl >= relevante_anzahl`; the spot's error count counts only those.
+- **Joined strings.** Room type and dwelling unit names come from their
+  tables; the fan type string is empty.
+- **Versions.** The `kommunikation` row with `lueftungsgeraete_uid = 0`
+  holds the web-app and radio-program versions.
+- **Rights.** The client still logs in to the web app once to learn which
+  devices the user may see, and reads only those.
+
+On any database error the client logs one warning and falls back to the web
+app for that poll; login errors of the database user never trigger a
+re-authentication of the web-app login. The MySQL user needs `SELECT` only.
 
 ## Why this is possible at all
 
@@ -68,7 +101,7 @@ settings).
   `user_rechte_lueftungsgeraete` is still the source of truth if an
   implementation wants to honor it.
 
-## What is needed before this becomes a real integration
+## What writing still needs
 
 1. **SSH access to the spot** (see `backup/SD-KARTE-ANLEITUNG.md`), to create
    a **dedicated, least-privilege MySQL user** instead of ever using

@@ -44,10 +44,23 @@
   "options": {
     "step": {
       "init": {
+        "title": "Optionen",
+        "description": "Optional: Den Zustand direkt aus der Datenbank des Spots lesen statt über die Weboberfläche. Damit stört die Abfrage keine Anmeldung in der Weboberfläche mehr (der Spot erlaubt nur eine Sitzung pro Benutzer); Änderungen gehen weiter über die Weboberfläche. Nötig ist ein MySQL-Benutzer auf dem Spot, der nur lesen darf (siehe README). Benutzer leer lassen, um wie bisher über die Weboberfläche zu lesen.",
         "data": {
-          "scan_interval": "Abfrageintervall (Sekunden)"
+          "scan_interval": "Abfrageintervall (Sekunden)",
+          "db_username": "Datenbank-Benutzer (nur lesen)",
+          "db_password": "Datenbank-Passwort",
+          "db_port": "Datenbank-Port"
+        },
+        "data_description": {
+          "db_username": "Leer = wie bisher über die Weboberfläche lesen.",
+          "db_port": "MySQL-Port des Spots, normalerweise 3306."
         }
       }
+    },
+    "error": {
+      "db_invalid_auth": "Die Datenbank lehnt den Benutzer oder eine Tabelle ab: {error}",
+      "db_cannot_connect": "Die Datenbank des Spots ist nicht erreichbar: {error}"
     }
   },
   "entity": {
@@ -135,8 +148,8 @@
       "error_count": {
         "name": "Fehlermeldungen"
       },
-      "firmware_available": {
-        "name": "Verfügbare Firmware"
+      "radio_firmware": {
+        "name": "Version Funkprogramm"
       }
     },
     "binary_sensor": {

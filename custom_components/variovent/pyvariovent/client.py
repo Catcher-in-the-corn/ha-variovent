@@ -8,7 +8,8 @@ from typing import Any
 
 import aiohttp
 
-from .exceptions import AuthError, CannotConnect, VariventError
+from .db import SpotDatabase
+from .exceptions import AuthError, CannotConnect, DatabaseError, VariventError
 from .gwt import (
     SIG_BOOLEAN,
     SIG_INTEGER,
@@ -48,6 +49,7 @@ class VarioventClient:
         session: aiohttp.ClientSession | None = None,
         locale: str = "de",
         timeout: float = 15,
+        database: SpotDatabase | None = None,
     ) -> None:
         self.host = host
         self.base = f"http://{host}{MODULE_PATH}"
@@ -59,6 +61,9 @@ class VarioventClient:
         self._session = session
         self._lock = asyncio.Lock()
         self.user_session: GwtObject | None = None
+        # optional read path: poll the spot's database instead of the web app (writes stay on the web app)
+        self.database = database
+        self.database_error: str | None = None  # last database failure while the web app is used instead
 
     async def __aenter__(self) -> VarioventClient:
         return self
@@ -211,18 +216,46 @@ class VarioventClient:
     # ------------------------------------------------------------------ high level
 
     async def fetch_data(self) -> SpotData:
-        """Poll everything the Home Assistant integration needs."""
+        """Poll everything the Home Assistant integration needs.
+
+        With a database configured the state is read from there; if that fails, this poll
+        falls back to the web app so the integration keeps working.
+        """
+        if self.database is not None:
+            try:
+                data = await self._fetch_from_database()
+            except DatabaseError as err:
+                if self.database_error is None:
+                    _LOGGER.warning("Reading the spot database failed, using the web app instead: %s", err)
+                self.database_error = str(err)
+            else:
+                if self.database_error is not None:
+                    _LOGGER.info("Reading the spot database works again")
+                self.database_error = None
+                return data
+        return await self._fetch_from_web_app()
+
+    async def _fetch_from_database(self) -> SpotData:
+        if self.user_session is None:
+            await self.login()  # the user's per-device rights come with the web app session
+        rights = self._rights()
+        snapshot = await self.database.read(set(rights) if rights else None)
+        ventilators = {v.uid: v for v in (self._ventilator(d) for d in snapshot.devices)}
+        return SpotData(ventilators, snapshot.error_count, snapshot.firmware, snapshot.radio_firmware)
+
+    async def _fetch_from_web_app(self) -> SpotData:
         devices = find_all(await self.read_devices(), "Lueftungsgeraet")
         ventilators = {v.uid: v for v in (self._ventilator(d) for d in devices)}
-        error_count = firmware = available = None
+        error_count = firmware = radio = None
         try:
             error_count = unbox(result_value(await self.read_error_count(), MR_INT))
             versions = find_first(await self.read_versions(), "VersionInfos")
             if versions is not None:
-                available, firmware = versions.fields[0], versions.fields[1]
+                # VersionInfos: 0 = mk_version (radio program DuoSpot), 1 = tw_version (web app)
+                radio, firmware = versions.fields[0], versions.fields[1]
         except VariventError as err:  # optional data, don't fail the poll
             _LOGGER.debug("optional spot data unavailable: %s", err)
-        return SpotData(ventilators, error_count, firmware, available)
+        return SpotData(ventilators, error_count, firmware, radio)
 
     async def read_spot_info(self) -> SpotInfo:
         """Name, series and serial number of the spot itself."""

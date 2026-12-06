@@ -20,7 +20,7 @@ Per ventilator (DUO-Live, DUO-Smart, MONO-Smart, Silent variants):
 | Calendar *Weekly schedule* | the spot's weekly schedule (up to 5 time slots per day with mode and fan level) as calendar events; full plan in the attribute `schedule` |
 | Numbers (configuration) | settings of the operating modes, as in the spot's settings dialogs: *humidity extraction* (raise level above X %, by N levels, exhaust air above Y %, back below Z %), *air quality* (raise level above X, back below Y), *exhaust air* (leave below X % humidity), *party* (duration, fan level) |
 
-For the spot: number of error messages, available firmware.
+For the spot: number of error messages, firmware version and radio program version.
 
 ### Changing the weekly schedule
 
@@ -81,6 +81,27 @@ configuration and restart.
 * **Username / Password** – the login of the spot's web interface.
 
 The polling interval (default 60 s) can be changed in the integration options.
+
+### Reading from the database (optional)
+
+Instead of polling the web app, the integration can read the spot's MySQL database directly.
+The data is the same – the reader applies the web app's own read rules – but a poll no longer
+goes through Tomcat. Writing (mode, level, schedule, settings) always uses the web app.
+
+This needs root access to the spot (SSH), which a stock spot does not offer. If you have it:
+
+1. Create a MySQL user that may only read:
+   ```sql
+   CREATE USER 'ha_read'@'<HA address>' IDENTIFIED BY '<password>';
+   GRANT SELECT ON zsalivespotwebapp.* TO 'ha_read'@'<HA address>';
+   ```
+2. Allow port 3306 from the Home Assistant address only (the spot's firewall blocks it).
+3. In the integration options enter the database user, password and port (default 3306).
+   The options check the login before saving.
+
+If the database cannot be read, the integration logs one warning and falls back to the web
+app; diagnostics show the read path in use (`read_path`). Leave the user empty to switch the
+database path off.
 
 ## Compatibility
 

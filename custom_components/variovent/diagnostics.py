@@ -10,9 +10,10 @@ from homeassistant.core import HomeAssistant
 
 from .pyvariovent.gwt import GwtObject, unbox
 
+from .const import CONF_DB_PASSWORD, CONF_DB_USERNAME
 from .coordinator import VarioventConfigEntry
 
-TO_REDACT = {CONF_PASSWORD, CONF_USERNAME, CONF_HOST, "serial", "dwelling", "name"}
+TO_REDACT = {CONF_PASSWORD, CONF_USERNAME, CONF_HOST, CONF_DB_PASSWORD, CONF_DB_USERNAME, "serial", "dwelling", "name"}
 
 
 def _raw(obj: GwtObject) -> list[Any]:
@@ -23,11 +24,14 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: VarioventConfigEntry
 ) -> dict[str, Any]:
     data = entry.runtime_data.data
+    client = entry.runtime_data.client
     return {
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
-        "options": dict(entry.options),
+        "options": async_redact_data(dict(entry.options), TO_REDACT),
+        "read_path": "database" if client.database is not None and client.database_error is None else "web app",
+        "database_error": client.database_error,
         "firmware": data.firmware,
-        "firmware_available": data.firmware_available,
+        "radio_firmware": data.radio_firmware,
         "error_count": data.error_count,
         "ventilators": [
             {

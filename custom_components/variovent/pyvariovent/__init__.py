@@ -1,7 +1,24 @@
 """Local API client for Variovent / ZSA DUO-Live spots."""
 
 from .client import VarioventClient
-from .exceptions import AuthError, CannotConnect, VariventError
+from .db import SpotDatabase
+from .exceptions import (
+    AuthError,
+    CannotConnect,
+    DatabaseAuthError,
+    DatabaseError,
+    DatabaseUnreachable,
+    VariventError,
+)
 
-__all__ = ["AuthError", "CannotConnect", "VarioventClient", "VariventError"]
-__version__ = "0.5.0"
+__all__ = [
+    "AuthError",
+    "CannotConnect",
+    "DatabaseAuthError",
+    "DatabaseError",
+    "DatabaseUnreachable",
+    "SpotDatabase",
+    "VarioventClient",
+    "VariventError",
+]
+__version__ = "0.6.0"

@@ -598,4 +598,4 @@ class SpotData:
     ventilators: dict[int, Ventilator]
     error_count: int | None
     firmware: str | None
-    firmware_available: str | None
+    radio_firmware: str | None  # mk_version: version of the radio program DuoSpot (installed, not "available")

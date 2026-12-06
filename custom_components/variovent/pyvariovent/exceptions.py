@@ -11,3 +11,15 @@ class CannotConnect(VariventError):
 
 class AuthError(VariventError):
     """Login failed or session expired."""
+
+
+class DatabaseError(VariventError):
+    """The optional database read path failed (never a reason to re-enter spot credentials)."""
+
+
+class DatabaseAuthError(DatabaseError):
+    """The database refused the user or one of the tables."""
+
+
+class DatabaseUnreachable(DatabaseError):
+    """The database port could not be reached."""

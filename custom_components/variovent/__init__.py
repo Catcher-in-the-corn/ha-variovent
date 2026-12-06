@@ -11,9 +11,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
-from .pyvariovent import VarioventClient
+from .pyvariovent import SpotDatabase, VarioventClient
 
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+from .const import (
+    CONF_DB_PASSWORD,
+    CONF_DB_PORT,
+    CONF_DB_USERNAME,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_DB_PORT,
+    DEFAULT_SCAN_INTERVAL,
+)
 from .coordinator import VarioventConfigEntry, VarioventCoordinator
 from .entity import legacy_spot_identifier, spot_device_info, spot_identifier
 
@@ -36,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VarioventConfigEntry) ->
         entry.data[CONF_USERNAME],
         entry.data[CONF_PASSWORD],
         session=session,
+        database=_database(entry),
     )
     interval = timedelta(
         seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL.total_seconds())
@@ -55,6 +63,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: VarioventConfigEntry) ->
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
+
+
+def _database(entry: VarioventConfigEntry) -> SpotDatabase | None:
+    """The optional read-only database access configured in the options."""
+    username = entry.options.get(CONF_DB_USERNAME)
+    if not username:
+        return None
+    return SpotDatabase(
+        entry.data[CONF_HOST],
+        username,
+        entry.options.get(CONF_DB_PASSWORD, ""),
+        port=entry.options.get(CONF_DB_PORT, DEFAULT_DB_PORT),
+    )
 
 
 def _migrate_spot_identifier(
