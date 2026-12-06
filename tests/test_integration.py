@@ -425,6 +425,22 @@ async def test_database_failure_falls_back_without_reauth(hass: HomeAssistant, f
     assert not list(hass.config_entries.flow.async_progress())  # no reauth prompt (protection rule 7)
 
 
+async def test_diagnostics_hide_the_names_in_a_database_error(hass: HomeAssistant, fake_spot) -> None:
+    from custom_components.variovent.diagnostics import async_get_config_entry_diagnostics
+
+    async def read(self, uids=None):  # noqa: ANN001
+        raise DatabaseAuthError(
+            f"database {USER_INPUT['host']}:3306: Access denied for user 'reader'@'192.168.7.9' (using password: YES)"
+        )
+
+    entry = await _setup_with_database(hass, fake_spot, read)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["read_path"] == "web app"
+    assert "Access denied" in diag["database_error"]  # the useful part stays
+    for private in (USER_INPUT["host"], "reader", "192.168.7.9", "dbsecret"):
+        assert private not in str(diag)
+
+
 async def test_diagnostics_hide_the_database_password(hass: HomeAssistant, fake_spot) -> None:
     from custom_components.variovent.diagnostics import async_get_config_entry_diagnostics
     from tests.test_db import FakeDatabase
