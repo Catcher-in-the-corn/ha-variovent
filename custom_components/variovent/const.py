@@ -22,3 +22,18 @@ SELECTABLE_MODES = [
     "feuchteabluft",
     "luftguete",
 ]
+
+# Labels of the modes as the spot's web UI shows them (used in calendar event titles)
+MODE_LABELS = {
+    "aus": "Aus",
+    "wochenplan": "Wochenplan",
+    "normalbetrieb": "Normalbetrieb",
+    "automatik": "Automatik",
+    "sommer": "Sommer",
+    "party": "Party",
+    "abwesenheit": "Abwesenheit",
+    "zuluft": "Zuluft",
+    "fortluft": "Fortluft",
+    "feuchteabluft": "Feuchte-Abluft",
+    "luftguete": "Luftgüte",
+}

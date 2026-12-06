@@ -75,6 +75,7 @@ class R:
     FAN_LEVEL = 14
     FAN_LEVEL_0 = 15  # .. 19 for level 4
     UID = 20
+    SCHEDULE = 24  # wochenplan_zeitplan (may edit the weekly schedule)
 
 
 class LG:
@@ -137,6 +138,55 @@ DEVICE_TYPES = {
     30: "Repeater",
 }
 DEVICE_TYPE_REPEATER = 30
+
+class Z:
+    """Indices in Zeitplan (28 fields, one weekday). Names from docs/field-names.md."""
+
+    ACTIVE = 0  # aktiv1 .. aktiv5 -> 0 .. 4
+    MODE = 5  # betriebsart1 .. betriebsart5 -> 5 .. 9
+    LEVEL = 10  # luefter_stufe1 .. luefter_stufe5 -> 10 .. 14
+    PARAMS_UID = 15  # lueftungsgeraete_parameter_uid
+    UID = 16  # uid
+    WEEKDAY = 17  # wochentag ('mo' .. 'so')
+    END = 18  # zeitspanne1_bis; slot n (0-based): 18 + 2n
+    START = 19  # zeitspanne1_von; slot n (0-based): 19 + 2n
+
+
+WEEKDAYS = ("mo", "di", "mi", "do", "fr", "sa", "so")  # values of Zeitplan.wochentag, Monday first
+SCHEDULE_SLOTS = 5
+DAY_END = "23:59"  # the spot has no 24:00; a slot ending the day ends at 23:59:00
+
+
+def _minutes(t: str) -> int:
+    """'HH:MM' or 'HH:MM:SS' -> minutes since midnight; ValueError if invalid."""
+    parts = t.split(":")
+    if len(parts) not in (2, 3) or not all(p.isdigit() and len(p) == 2 for p in parts):
+        raise ValueError(f"invalid time {t!r}, expected HH:MM")
+    h, m = int(parts[0]), int(parts[1])
+    if h == 24 and m == 0 and (len(parts) == 2 or parts[2] == "00"):
+        return 24 * 60  # accepted as end of day, stored as 23:59
+    if not (0 <= h <= 23 and 0 <= m <= 59) or (len(parts) == 3 and int(parts[2]) > 59):
+        raise ValueError(f"invalid time {t!r}, expected HH:MM")
+    return h * 60 + m
+
+
+def _hhmm(minutes: int) -> str:
+    minutes = min(minutes, 23 * 60 + 59)
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+@dataclass(frozen=True)
+class ScheduleSlot:
+    """One active time slot of a weekday: from `start` to `end` ('HH:MM') run `mode` at `level`."""
+
+    start: str
+    end: str
+    mode: str
+    level: int
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"start": self.start, "end": self.end, "mode": self.mode, "level": self.level}
+
 
 AIR_QUALITY_GOOD = "good"
 AIR_QUALITY_MODERATE = "moderate"
@@ -436,6 +486,91 @@ class Ventilator:
         for key, value in changes.items():
             s = MODE_SETTINGS_BY_KEY[key]
             self.params.fields[s.index] = JInteger(value) if s.integer else JShort(value)
+        return self.raw
+
+    # weekly schedule ------------------------------------------------------
+    def _day_plans(self) -> dict[str, GwtObject]:
+        plans = self.params.fields[P.SCHEDULES]
+        items = getattr(plans, "items", None) or []
+        return {_v(z, Z.WEEKDAY): z for z in items if isinstance(z, GwtObject)}
+
+    @property
+    def schedule(self) -> dict[str, list[ScheduleSlot]] | None:
+        """Active slots per weekday ('mo' .. 'so'), sorted by start; None if the spot sent none."""
+        plans = self._day_plans()
+        if not plans:
+            return None
+        result: dict[str, list[ScheduleSlot]] = {}
+        for day in WEEKDAYS:
+            z = plans.get(day)
+            slots = []
+            for n in range(SCHEDULE_SLOTS if z is not None else 0):
+                if _v(z, Z.ACTIVE + n) != 1:
+                    continue
+                slots.append(ScheduleSlot(
+                    start=(_v(z, Z.START + 2 * n) or "00:00")[:5],
+                    end=(_v(z, Z.END + 2 * n) or "00:00")[:5],
+                    mode=_v(z, Z.MODE + n) or "",
+                    level=_v(z, Z.LEVEL + n) or 0,
+                ))
+            result[day] = sorted(slots, key=lambda s: s.start)
+        return result
+
+    @property
+    def can_edit_schedule(self) -> bool:
+        return not self.is_repeater and self._right(R.SCHEDULE)
+
+    @property
+    def schedule_modes(self) -> list[str]:
+        """Modes a schedule slot may use (the schedule cannot call itself)."""
+        return [m for m in self.allowed_modes if m != OperatingMode.SCHEDULE]
+
+    def validate_schedule_day(self, slots: list[ScheduleSlot]) -> list[ScheduleSlot]:
+        """Check slots like the spot does; return them sorted, times normalized to HH:MM."""
+        if len(slots) > SCHEDULE_SLOTS:
+            raise ValueError(f"at most {SCHEDULE_SLOTS} time slots per day")
+        checked = []
+        for slot in slots:
+            start, end = _minutes(slot.start), _minutes(slot.end)
+            if start >= end:
+                raise ValueError(f"slot {slot.start}-{slot.end}: start must be before end (no slot across midnight)")
+            if slot.mode not in self.schedule_modes:
+                raise ValueError(f"mode {slot.mode!r} is not available in a schedule for {self.name}")
+            if slot.level not in self.allowed_fan_levels(slot.mode):
+                raise ValueError(f"fan level {slot.level} is not allowed in mode {slot.mode} for {self.name}")
+            checked.append(ScheduleSlot(_hhmm(start), _hhmm(end), slot.mode, slot.level))
+        checked.sort(key=lambda s: s.start)
+        for a, b in zip(checked, checked[1:]):
+            if _minutes(b.start) < _minutes(a.end):
+                raise ValueError(f"slots {a.start}-{a.end} and {b.start}-{b.end} overlap")
+        return checked
+
+    def with_schedule_day(self, day: str, slots: list[ScheduleSlot]) -> GwtObject:
+        """Replace one weekday's slots. Unused slots are only deactivated (their times stay valid)."""
+        if day not in WEEKDAYS:
+            raise ValueError(f"unknown weekday {day!r}, expected one of {', '.join(WEEKDAYS)}")
+        if self.rights is not None and not self.can_edit_schedule:
+            raise ValueError(f"no permission to edit the weekly schedule of {self.name}")
+        z = self._day_plans().get(day)
+        if z is None:
+            raise ValueError(f"the spot sent no schedule for {day} of {self.name}")
+        checked = self.validate_schedule_day(slots)
+        for n in range(SCHEDULE_SLOTS):
+            if n < len(checked):
+                slot = checked[n]
+                z.fields[Z.ACTIVE + n] = JShort(1)
+                z.fields[Z.START + 2 * n] = f"{slot.start}:00"
+                z.fields[Z.END + 2 * n] = f"{slot.end}:00"
+                z.fields[Z.MODE + n] = slot.mode
+                z.fields[Z.LEVEL + n] = JShort(slot.level)
+            else:
+                z.fields[Z.ACTIVE + n] = JShort(0)
+                # the spot checks the time format of inactive slots too
+                for idx in (Z.START + 2 * n, Z.END + 2 * n):
+                    try:
+                        _minutes(z.fields[idx] or "")
+                    except ValueError:
+                        z.fields[idx] = "00:00:00"
         return self.raw
 
     def as_dict(self) -> dict[str, Any]:

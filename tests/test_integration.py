@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -250,3 +250,83 @@ async def test_unload(hass: HomeAssistant, fake_spot) -> None:
     entry = await _setup(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+# ---------------------------------------------------------------------- weekly schedule
+
+SCHEDULE_UPDATE = "lueftungsgeraeteZeitplaeneUndLuefterstufeUpdate"
+SATURDAY = [
+    {"start": "00:00", "end": "09:00", "mode": "normalbetrieb", "level": 1},
+    {"start": "09:00", "end": "19:00", "mode": "normalbetrieb", "level": 0},
+    {"start": "19:00", "end": "23:59", "mode": "normalbetrieb", "level": 1},
+]
+
+
+def _calendar_of(hass: HomeAssistant, fan_entity: str) -> str:
+    ent = er.async_get(hass)
+    device_id = ent.async_get(fan_entity).device_id
+    return next(e.entity_id for e in er.async_entries_for_device(ent, device_id) if e.domain == "calendar")
+
+
+async def test_schedule_calendar(hass: HomeAssistant, fake_spot) -> None:
+    await _setup(hass)
+    cal = _calendar_of(hass, "fan.raum_1")
+    attrs = hass.states.get(cal).attributes
+    assert attrs["schedule"]["mo"][1] == {"start": "06:00", "end": "07:50", "mode": "normalbetrieb", "level": 1}
+    assert "wochenplan" not in attrs["schedule_modes"]
+
+    # 2026-11-30 is a Monday: three slots, the last one shown up to midnight
+    result = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": cal, "start_date_time": "2026-11-30T00:00:00", "end_date_time": "2026-12-01T00:00:00"},
+        blocking=True, return_response=True,
+    )
+    events = result[cal]["events"]
+    assert [e["summary"] for e in events] == ["Normalbetrieb · Stufe 0", "Normalbetrieb · Stufe 1", "Normalbetrieb · Stufe 0"]
+    # local time of the configured zone, whatever it is
+    assert events[1]["start"].startswith("2026-11-30T06:00:00")
+    assert events[2]["end"].startswith("2026-12-01T00:00:00")
+
+
+async def test_set_schedule_sends_only_the_schedule(hass: HomeAssistant, fake_spot) -> None:
+    await _setup(hass)
+    cal = _calendar_of(hass, "fan.raum_1")
+    before = hass.states.get(cal).attributes["schedule"]
+    fake_spot.calls.clear()
+    await hass.services.async_call(
+        DOMAIN, "set_schedule", {"entity_id": cal, "weekdays": ["sa"], "slots": SATURDAY}, blocking=True
+    )
+    sent = _sent(fake_spot.calls, SCHEDULE_UPDATE)
+    assert len(sent) == 1
+    assert not _sent(fake_spot.calls, MODE_UPDATE) and not _sent(fake_spot.calls, LEVEL_UPDATE)
+    params = sent[0].fields[6]
+    sa = next(z for z in params.fields[54].items if z.fields[17] == "sa")
+    assert [sa.fields[19 + 2 * n] for n in range(3)] == ["00:00:00", "09:00:00", "19:00:00"]
+    assert [int(sa.fields[10 + n]) for n in range(3)] == [1, 0, 1]
+    await hass.async_block_till_done()
+    after = hass.states.get(cal).attributes["schedule"]
+    assert after["sa"] == SATURDAY
+    assert {d: s for d, s in after.items() if d != "sa"} == {d: s for d, s in before.items() if d != "sa"}
+
+
+async def test_set_schedule_validates_before_sending(hass: HomeAssistant, fake_spot) -> None:
+    await _setup(hass)
+    cal = _calendar_of(hass, "fan.raum_1")
+    fake_spot.calls.clear()
+    overlapping = [{"start": "08:00", "end": "12:00", "mode": "normalbetrieb"}, {"start": "11:00", "end": "13:00", "mode": "normalbetrieb"}]
+    with pytest.raises(ServiceValidationError, match="overlap"):
+        await hass.services.async_call(
+            DOMAIN, "set_schedule", {"entity_id": cal, "weekdays": ["mo"], "slots": overlapping}, blocking=True
+        )
+    assert not _sent(fake_spot.calls, SCHEDULE_UPDATE)
+
+
+async def test_set_schedule_reports_discarded_write(hass: HomeAssistant, fake_spot) -> None:
+    """The spot may accept a write and keep the old values: that must not look like success."""
+    await _setup(hass)
+    cal = _calendar_of(hass, "fan.raum_1")
+    fake_spot.discard_schedule = True
+    with pytest.raises(HomeAssistantError, match="did not store"):
+        await hass.services.async_call(
+            DOMAIN, "set_schedule", {"entity_id": cal, "weekdays": ["sa"], "slots": SATURDAY}, blocking=True
+        )

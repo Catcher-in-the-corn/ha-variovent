@@ -23,7 +23,7 @@ from .gwt import (
 )
 from .gwt import unbox
 from .layouts import PKG
-from .models import R, OperatingMode, SpotData, SpotInfo, Ventilator
+from .models import R, OperatingMode, ScheduleSlot, SpotData, SpotInfo, Ventilator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -268,6 +268,23 @@ class VarioventClient:
             await self.update_mode([v.with_mode(target_mode)])
             v = await self._fresh(uid)
         await self.update_fan_level([v.with_fan_level(level)])
+
+    async def set_schedule(self, uid: int, days: dict[str, list[ScheduleSlot]]) -> None:
+        """Replace the slots of the given weekdays in the spot's weekly schedule.
+
+        Validated like the spot does before anything is sent. The spot writes only the
+        schedule rows (not mode or fan level). Afterwards the schedule is read back: the
+        spot has been seen to accept a write and silently keep the old values.
+        """
+        v = await self._fresh(uid)
+        for day, slots in days.items():
+            v.with_schedule_day(day, slots)
+        expected = {day: v.schedule[day] for day in days} if v.schedule else {}
+        await self.call("lueftungsgeraeteZeitplaeneUndLuefterstufeUpdate", (SIG_VECTOR, JList([v.raw])))
+        stored = (await self._fresh(uid)).schedule or {}
+        lost = [day for day, slots in expected.items() if stored.get(day) != slots]
+        if lost:
+            raise VariventError(f"the spot did not store the schedule for {', '.join(lost)}")
 
     @property
     def role(self) -> str | None:

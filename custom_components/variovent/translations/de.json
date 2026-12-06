@@ -175,11 +175,35 @@
       "party_level": {
         "name": "Party: Lüfterstufe"
       }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Wochenplan"
+      }
     }
   },
   "exceptions": {
     "command_failed": {
       "message": "Befehl an den Spot fehlgeschlagen: {error}"
+    },
+    "invalid_schedule": {
+      "message": "Ungültiger Wochenplan: {error}"
+    }
+  },
+  "services": {
+    "set_schedule": {
+      "name": "Wochenplan setzen",
+      "description": "Ersetzt die Zeitfenster der gewählten Wochentage im Wochenplan des Spots. Wirkt, solange der Lüfter in der Betriebsart „Wochenplan“ läuft.",
+      "fields": {
+        "weekdays": {
+          "name": "Wochentage",
+          "description": "Zu ändernde Tage: mo, di, mi, do, fr, sa, so."
+        },
+        "slots": {
+          "name": "Zeitfenster",
+          "description": "Bis zu 5 Zeitfenster, z. B. [{start: '09:00', end: '19:00', mode: normalbetrieb, level: 0}]. Zeiten HH:MM, kein Zeitfenster über Mitternacht (Tagesende: 23:59), Zeitfenster dürfen sich nicht überschneiden."
+        }
+      }
     }
   }
 }

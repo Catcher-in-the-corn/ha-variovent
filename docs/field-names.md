@@ -252,6 +252,49 @@ set mode is `wochenplan`, else field 26.
 | 23 | `user_uid` | Long |
 | 24 | `wochenplan_zeitplan` | Short |
 
+## Zeitplan (28 fields)
+
+One weekday of a ventilator's weekly schedule; `LueftungsgeraetParameter.liste_zeitplaene` (54)
+holds seven of them (`wochentag` = `mo` … `so`). Each has five time slots. Rules enforced by the
+spot when saving (`checkZeitplan` / `SharedUtil`): times `HH:MM:SS` zero-padded (the server
+parses `substring(0,2)` / `substring(3,5)`), `von` ≤ `bis` (no slot across midnight, day ends
+`23:59:00`), active slots must not overlap (touching is fine), mode and level must be allowed
+for device and user, `wochenplan` itself is not a slot mode. Saved with
+`lueftungsgeraeteZeitplaeneUndLuefterstufeUpdate(Vector<Lueftungsgeraet>, UserSession)`, which
+writes only the Zeitplan rows (by `uid`) and needs the right `wochenplan_zeitplan`
+(UserRechteLueftungsgeraete 24).
+
+| idx | field | type |
+|----:|-------|------|
+| 0 | `aktiv1` | Short |
+| 1 | `aktiv2` | Short |
+| 2 | `aktiv3` | Short |
+| 3 | `aktiv4` | Short |
+| 4 | `aktiv5` | Short |
+| 5 | `betriebsart1` | String |
+| 6 | `betriebsart2` | String |
+| 7 | `betriebsart3` | String |
+| 8 | `betriebsart4` | String |
+| 9 | `betriebsart5` | String |
+| 10 | `luefter_stufe1` | Short |
+| 11 | `luefter_stufe2` | Short |
+| 12 | `luefter_stufe3` | Short |
+| 13 | `luefter_stufe4` | Short |
+| 14 | `luefter_stufe5` | Short |
+| 15 | `lueftungsgeraete_parameter_uid` | Integer |
+| 16 | `uid` | Integer |
+| 17 | `wochentag` | String |
+| 18 | `zeitspanne1_bis` | String |
+| 19 | `zeitspanne1_von` | String |
+| 20 | `zeitspanne2_bis` | String |
+| 21 | `zeitspanne2_von` | String |
+| 22 | `zeitspanne3_bis` | String |
+| 23 | `zeitspanne3_von` | String |
+| 24 | `zeitspanne4_bis` | String |
+| 25 | `zeitspanne4_von` | String |
+| 26 | `zeitspanne5_bis` | String |
+| 27 | `zeitspanne5_von` | String |
+
 ## Raspberrypi (18 fields)
 
 | idx | field | type |
