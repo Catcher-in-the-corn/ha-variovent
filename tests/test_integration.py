@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -13,6 +15,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.variovent.const import DOMAIN
+from custom_components.variovent.pyvariovent.exceptions import DatabaseAuthError
 
 USER_INPUT = {CONF_HOST: "192.0.2.10", CONF_USERNAME: "admin", CONF_PASSWORD: "secret"}
 
@@ -282,10 +285,22 @@ async def test_schedule_calendar(hass: HomeAssistant, fake_spot) -> None:
         blocking=True, return_response=True,
     )
     events = result[cal]["events"]
-    assert [e["summary"] for e in events] == ["Normalbetrieb · Stufe 0", "Normalbetrieb · Stufe 1", "Normalbetrieb · Stufe 0"]
+    assert [e["summary"] for e in events] == ["Normal · level 0", "Normal · level 1", "Normal · level 0"]
     # local time of the configured zone, whatever it is
     assert events[1]["start"].startswith("2026-11-30T06:00:00")
     assert events[2]["end"].startswith("2026-12-01T00:00:00")
+
+
+async def test_schedule_event_titles_follow_the_language(hass: HomeAssistant, fake_spot) -> None:
+    hass.config.language = "de"
+    await _setup(hass)
+    cal = _calendar_of(hass, "fan.raum_1")
+    result = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": cal, "start_date_time": "2026-11-30T00:00:00", "end_date_time": "2026-12-01T00:00:00"},
+        blocking=True, return_response=True,
+    )
+    assert [e["summary"] for e in result[cal]["events"]][1] == "Normalbetrieb · Stufe 1"
 
 
 async def test_set_schedule_sends_only_the_schedule(hass: HomeAssistant, fake_spot) -> None:
@@ -330,3 +345,135 @@ async def test_set_schedule_reports_discarded_write(hass: HomeAssistant, fake_sp
         await hass.services.async_call(
             DOMAIN, "set_schedule", {"entity_id": cal, "weekdays": ["sa"], "slots": SATURDAY}, blocking=True
         )
+
+
+# ---------------------------------------------------------------------- database read path
+
+DB_OPTIONS = {"scan_interval": 60, "db_username": "reader", "db_password": "dbsecret", "db_port": 3306}
+
+
+async def test_options_store_a_working_database_user(hass: HomeAssistant, fake_spot) -> None:
+    from tests.test_db import FakeDatabase
+
+    db = FakeDatabase()
+
+    async def read(self, uids=None):  # noqa: ANN001
+        return await db.read(uids)
+
+    fake_spot.session_rights = True  # the database read path needs the user's rights list
+    entry = await _setup(hass)
+    with (
+        patch("custom_components.variovent.config_flow.SpotDatabase.check", return_value=None) as check,
+        patch("custom_components.variovent.pyvariovent.db.SpotDatabase.read", new=read),
+    ):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], DB_OPTIONS)
+        await hass.async_block_till_done()  # the entry reloads with the database read path
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert check.called
+    assert entry.options["db_username"] == "reader"
+    assert db.asked and entry.runtime_data.client.database is not None
+
+
+async def test_options_mask_the_database_password(hass: HomeAssistant, fake_spot) -> None:
+    from homeassistant.helpers.selector import TextSelector, TextSelectorType
+
+    entry = await _setup(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = {str(k): v for k, v in result["data_schema"].schema.items()}
+    selector = schema["db_password"]
+    assert isinstance(selector, TextSelector)
+    assert selector.config["type"] == TextSelectorType.PASSWORD
+
+
+async def test_options_report_a_refused_database_user(hass: HomeAssistant, fake_spot) -> None:
+    entry = await _setup(hass)
+    with patch(
+        "custom_components.variovent.config_flow.SpotDatabase.check",
+        side_effect=DatabaseAuthError("access denied"),
+    ):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], DB_OPTIONS)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "db_invalid_auth"}
+    assert "db_username" not in entry.options
+
+
+async def test_options_without_database_user_skip_the_check(hass: HomeAssistant, fake_spot) -> None:
+    entry = await _setup(hass)
+    with patch("custom_components.variovent.config_flow.SpotDatabase.check") as check:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"scan_interval": 90, "db_username": "", "db_password": "x"}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert not check.called
+    assert entry.options.get("db_username") is None and entry.options.get("db_password") is None
+
+
+async def _setup_with_database(hass: HomeAssistant, fake_spot, read) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN, data=USER_INPUT, options=DB_OPTIONS, unique_id="0000000001")
+    entry.add_to_hass(hass)
+    fake_spot.session_rights = True  # the database read path needs the user's rights list
+    with patch("custom_components.variovent.pyvariovent.db.SpotDatabase.read", new=read):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    return entry
+
+
+async def test_polling_uses_the_database(hass: HomeAssistant, fake_spot) -> None:
+    from tests.test_db import FakeDatabase
+
+    db = FakeDatabase()
+
+    async def read(self, uids=None):  # noqa: ANN001
+        return await db.read(uids)
+
+    entry = await _setup_with_database(hass, fake_spot, read)
+    assert entry.state is ConfigEntryState.LOADED
+    assert db.asked
+    assert not any(m == "lueftungsgeraeteReadRange" for m, _ in fake_spot.calls)
+    assert hass.states.get("fan.raum_1") is not None
+    assert entry.runtime_data.client.database_error is None
+
+
+async def test_database_failure_falls_back_without_reauth(hass: HomeAssistant, fake_spot) -> None:
+    async def read(self, uids=None):  # noqa: ANN001
+        raise DatabaseAuthError("access denied for user")
+
+    entry = await _setup_with_database(hass, fake_spot, read)
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.last_update_success
+    assert any(m == "lueftungsgeraeteReadRange" for m, _ in fake_spot.calls)
+    assert not list(hass.config_entries.flow.async_progress())  # no reauth prompt (protection rule 7)
+
+
+async def test_diagnostics_hide_the_names_in_a_database_error(hass: HomeAssistant, fake_spot) -> None:
+    from custom_components.variovent.diagnostics import async_get_config_entry_diagnostics
+
+    async def read(self, uids=None):  # noqa: ANN001
+        raise DatabaseAuthError(
+            f"database {USER_INPUT['host']}:3306: Access denied for user 'reader'@'192.168.7.9' (using password: YES)"
+        )
+
+    entry = await _setup_with_database(hass, fake_spot, read)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["read_path"] == "web app"
+    assert "Access denied" in diag["database_error"]  # the useful part stays
+    for private in (USER_INPUT["host"], "reader", "192.168.7.9", "dbsecret"):
+        assert private not in str(diag)
+
+
+async def test_diagnostics_hide_the_database_password(hass: HomeAssistant, fake_spot) -> None:
+    from custom_components.variovent.diagnostics import async_get_config_entry_diagnostics
+    from tests.test_db import FakeDatabase
+
+    db = FakeDatabase()
+
+    async def read(self, uids=None):  # noqa: ANN001
+        return await db.read(uids)
+
+    entry = await _setup_with_database(hass, fake_spot, read)
+    diag =await async_get_config_entry_diagnostics(hass, entry)
+    assert "dbsecret" not in str(diag) and "reader" not in str(diag)
+    assert diag["read_path"] == "database"

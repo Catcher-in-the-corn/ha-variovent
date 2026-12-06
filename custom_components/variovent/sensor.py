@@ -142,10 +142,10 @@ SPOT_SENSORS: tuple[SpotSensorDescription, ...] = (
         value_fn=lambda d: d.error_count,
     ),
     SpotSensorDescription(
-        key="firmware_available",
-        translation_key="firmware_available",
+        key="firmware_available",  # unique id kept from <= 0.5; it always was the radio program version
+        translation_key="radio_firmware",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda d: d.firmware_available,
+        value_fn=lambda d: d.radio_firmware,
     ),
 )
 

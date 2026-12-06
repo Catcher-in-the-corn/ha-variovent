@@ -44,10 +44,23 @@
   "options": {
     "step": {
       "init": {
+        "title": "Options",
+        "description": "Optional: read the spot's state straight from its database instead of the web app. This avoids the web app's one-session-per-user limit for polling; changes are still sent through the web app. Needs a MySQL user on the spot that may only read (see the README). Leave the user empty to read through the web app.",
         "data": {
-          "scan_interval": "Polling interval (seconds)"
+          "scan_interval": "Polling interval (seconds)",
+          "db_username": "Database user (read-only)",
+          "db_password": "Database password",
+          "db_port": "Database port"
+        },
+        "data_description": {
+          "db_username": "Empty = read through the web app as before.",
+          "db_port": "MySQL port of the spot, usually 3306."
         }
       }
+    },
+    "error": {
+      "db_invalid_auth": "The database refused the user or a table: {error}",
+      "db_cannot_connect": "The spot's database cannot be reached: {error}"
     }
   },
   "entity": {
@@ -135,8 +148,8 @@
       "error_count": {
         "name": "Error messages"
       },
-      "firmware_available": {
-        "name": "Firmware available"
+      "radio_firmware": {
+        "name": "Radio program version"
       }
     },
     "binary_sensor": {
@@ -188,6 +201,9 @@
     },
     "invalid_schedule": {
       "message": "Invalid weekly schedule: {error}"
+    },
+    "schedule_slot": {
+      "message": "{mode} · level {level}"
     }
   },
   "services": {

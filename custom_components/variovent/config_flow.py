@@ -13,10 +13,28 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
-from .pyvariovent import AuthError, CannotConnect, VarioventClient, VariventError
+from .pyvariovent import (
+    AuthError,
+    CannotConnect,
+    DatabaseAuthError,
+    DatabaseError,
+    SpotDatabase,
+    VarioventClient,
+    VariventError,
+)
 
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, MIN_SCAN_INTERVAL
+from .const import (
+    CONF_DB_PASSWORD,
+    CONF_DB_PORT,
+    CONF_DB_USERNAME,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_DB_PORT,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MIN_SCAN_INTERVAL,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,19 +159,54 @@ class VarioventConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class VarioventOptionsFlow(OptionsFlow):
-    """Polling interval."""
+    """Polling interval and the optional read-only database access."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"error": ""}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        current = self.config_entry.options.get(CONF_SCAN_INTERVAL, int(DEFAULT_SCAN_INTERVAL.total_seconds()))
+            data = dict(user_input)
+            if not data.get(CONF_DB_USERNAME):
+                # no database user: read through the web app as before
+                data.pop(CONF_DB_USERNAME, None)
+                data.pop(CONF_DB_PASSWORD, None)
+                return self.async_create_entry(data=data)
+            database = SpotDatabase(
+                self.config_entry.data[CONF_HOST],
+                data[CONF_DB_USERNAME],
+                data.get(CONF_DB_PASSWORD, ""),
+                port=data.get(CONF_DB_PORT, DEFAULT_DB_PORT),
+            )
+            try:
+                await database.check()
+            except DatabaseAuthError as err:
+                _LOGGER.warning("Spot database refused access: %s", err)
+                errors["base"] = "db_invalid_auth"
+                placeholders["error"] = str(err)
+            except DatabaseError as err:
+                _LOGGER.warning("Spot database not reachable: %s", err)
+                errors["base"] = "db_cannot_connect"
+                placeholders["error"] = str(err)
+            else:
+                return self.async_create_entry(data=data)
+        options = user_input or self.config_entry.options
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_SCAN_INTERVAL,
+                    default=options.get(CONF_SCAN_INTERVAL, int(DEFAULT_SCAN_INTERVAL.total_seconds())),
+                ): vol.All(vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
+                vol.Optional(
+                    CONF_DB_USERNAME, description={"suggested_value": options.get(CONF_DB_USERNAME, "")}
+                ): str,
+                vol.Optional(
+                    CONF_DB_PASSWORD, description={"suggested_value": options.get(CONF_DB_PASSWORD, "")}
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+                vol.Optional(CONF_DB_PORT, default=options.get(CONF_DB_PORT, DEFAULT_DB_PORT)): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=65535)
+                ),
+            }
+        )
         return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(
-                        vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=3600)
-                    )
-                }
-            ),
+            step_id="init", data_schema=schema, errors=errors, description_placeholders=placeholders
         )

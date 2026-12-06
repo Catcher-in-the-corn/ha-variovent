@@ -8,6 +8,12 @@ DEFAULT_SCAN_INTERVAL = timedelta(seconds=60)
 MIN_SCAN_INTERVAL = 30
 CONF_SCAN_INTERVAL = "scan_interval"
 
+# Optional read path: poll the spot's MySQL database with a read-only user (writes stay on the web app)
+CONF_DB_USERNAME = "db_username"
+CONF_DB_PASSWORD = "db_password"
+CONF_DB_PORT = "db_port"
+DEFAULT_DB_PORT = 3306
+
 # Betriebsarten offered for selection (the spot also knows "wochenplan" = schedule)
 SELECTABLE_MODES = [
     "aus",
