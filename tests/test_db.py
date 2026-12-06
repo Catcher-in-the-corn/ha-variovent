@@ -94,6 +94,26 @@ def test_rows_rebuild_the_web_app_dto() -> None:
         assert _flat(built) == _flat(device)
 
 
+def test_raw_rows_rebuild_the_web_app_dto() -> None:
+    """Rows as the database holds them, not as the web app already shows them.
+
+    ``_rows_of`` takes the web app's output as the rows, so service fields are already 0 and the
+    flags already forced. Here every field the web app rewrites on reading is put back to a raw
+    value (service fields non-zero, flags in the opposite state); ``build_device`` must still
+    produce exactly what the web app recorded.
+    """
+    for device in _devices():
+        dev, params, schedules, messages = _rows_of(device)
+        assert not [m for m in messages if m["fehlercode"] != "FILTERWECHSEL"]  # no alarm in the fixture
+        for name in ZEROED_IN_LIST_READ:
+            params[name] = 7
+        for value, names in MESSAGE_OVERRIDES.values():
+            for name in names:
+                params[name] = 1 - value
+        built = build_device(dev, params, schedules, messages, total=unbox(device.fields[11]))
+        assert _flat(built) == _flat(device)
+
+
 def _one(**param_overrides: Any) -> tuple[dict, dict]:
     device = _devices()[0]
     dev, params, _, _ = _rows_of(device)
