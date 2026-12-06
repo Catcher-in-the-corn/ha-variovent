@@ -141,6 +141,13 @@ async def test_filter_buttons_only_with_the_right(hass: HomeAssistant, fake_spot
     assert _buttons(hass) == []
 
 
+async def test_filter_buttons_not_offered_when_the_right_is_withdrawn(hass: HomeAssistant, fake_spot) -> None:
+    fake_spot.session_rights = True
+    fake_spot.acknowledge_right = 0  # UserRechte present, fehler_meldungen_quitieren = 0
+    await _setup(hass)
+    assert _buttons(hass) == []
+
+
 async def test_filter_button_press(hass: HomeAssistant, fake_spot) -> None:
     fake_spot.session_rights = True
     await _setup(hass)
