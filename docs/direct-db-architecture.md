@@ -35,7 +35,10 @@ rules, which the reader repeats (verified field by field against a live spot):
 - **Versions.** The `kommunikation` row with `lueftungsgeraete_uid = 0`
   holds the web-app and radio-program versions.
 - **Rights.** The client still logs in to the web app once to learn which
-  devices the user may see, and reads only those.
+  devices the user may see, and reads only those. If the session carries no
+  rights list, the database is not used (it would return every device with no
+  rights attached) and that poll goes through the web app, which filters on the
+  server side.
 
 On any database error the client logs one warning and falls back to the web
 app for that poll; login errors of the database user never trigger a

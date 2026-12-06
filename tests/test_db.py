@@ -272,7 +272,19 @@ async def test_client_reads_the_database_and_respects_rights(fake_spot) -> None:
     await client.close()
 
 
+async def test_client_without_rights_list_does_not_read_all_devices(fake_spot) -> None:
+    db = FakeDatabase()
+    client = VarioventClient("192.0.2.10", "admin", "secret", database=db)
+    client.user_session = _session_with_rights([])
+    data = await client.fetch_data()
+    assert db.asked == []  # never an unfiltered read (protection rule 5)
+    assert data.ventilators and client.database_error
+    assert any(m == "lueftungsgeraeteReadRange" for m, _ in fake_spot.calls)
+    await client.close()
+
+
 async def test_client_falls_back_to_the_web_app(fake_spot, caplog) -> None:
+    fake_spot.session_rights = True
     db = FakeDatabase()
     db.fail = DatabaseUnreachable("down")
     client = VarioventClient("192.0.2.10", "admin", "secret", database=db)

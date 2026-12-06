@@ -28,6 +28,23 @@ class FakeSpot:
         self.logins = 0
         self.schedules: dict[int, Any] = {}  # uid -> stored liste_zeitplaene (written by the integration)
         self.discard_schedule = False  # accept schedule writes but keep the old values (seen live)
+        self.session_rights = False  # the login session carries a rights list (every right granted)
+
+    def _session(self) -> Any:
+        from custom_components.variovent.pyvariovent.client import SESSION_RIGHTS, find_all
+        from custom_components.variovent.pyvariovent.gwt import GwtObject, JInteger, JList, parse_response
+        from custom_components.variovent.pyvariovent.layouts import PKG
+        from custom_components.variovent.pyvariovent.models import LG, R
+
+        session: list[Any] = [None] * 23
+        if self.session_rights:
+            rights = []
+            for device in find_all(parse_response(_load("devices")), "Lueftungsgeraet"):
+                fields: list[Any] = [JInteger(1)] * 25  # every right allowed
+                fields[R.UID] = device.fields[LG.UID]
+                rights.append(GwtObject(PKG + "UserRechteLueftungsgeraete/1048840838", fields))
+            session[SESSION_RIGHTS] = JList(rights)
+        return GwtObject(PKG + "UserSession/2592594343", session)
 
     async def raw_call(self, client, service, method: str, params):  # noqa: ANN001
         from custom_components.variovent.pyvariovent.exceptions import CannotConnect
@@ -53,7 +70,7 @@ class FakeSpot:
             self.logins += 1
             if self.fail_login:
                 return parse_response(_load("ping"))  # MyResult without a session
-            return GwtObject(PKG + "UserSession/2592594343", [None] * 23)
+            return self._session()
         if method == "raspberrypiReadEingeschraenkt":
             fields: list[Any] = [None] * 18
             fields[0], fields[1], fields[10] = "DUO-LiveSpot Lueftung", "X-Serie", "0000000001"

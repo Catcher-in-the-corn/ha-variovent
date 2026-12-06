@@ -239,7 +239,11 @@ class VarioventClient:
         if self.user_session is None:
             await self.login()  # the user's per-device rights come with the web app session
         rights = self._rights()
-        snapshot = await self.database.read(set(rights) if rights else None)
+        if not rights:
+            # Without a rights list the database would return every device and none would carry
+            # rights (everything looks allowed). The web app filters on the server side.
+            raise DatabaseError("the session has no per-device rights, reading via the web app")
+        snapshot = await self.database.read(set(rights))
         ventilators = {v.uid: v for v in (self._ventilator(d) for d in snapshot.devices)}
         return SpotData(ventilators, snapshot.error_count, snapshot.firmware, snapshot.radio_firmware)
 

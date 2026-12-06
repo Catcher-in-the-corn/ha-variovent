@@ -348,6 +348,7 @@ async def test_options_store_a_working_database_user(hass: HomeAssistant, fake_s
     async def read(self, uids=None):  # noqa: ANN001
         return await db.read(uids)
 
+    fake_spot.session_rights = True  # the database read path needs the user's rights list
     entry = await _setup(hass)
     with (
         patch("custom_components.variovent.config_flow.SpotDatabase.check", return_value=None) as check,
@@ -387,9 +388,10 @@ async def test_options_without_database_user_skip_the_check(hass: HomeAssistant,
     assert entry.options.get("db_username") is None and entry.options.get("db_password") is None
 
 
-async def _setup_with_database(hass: HomeAssistant, read) -> MockConfigEntry:
+async def _setup_with_database(hass: HomeAssistant, fake_spot, read) -> MockConfigEntry:
     entry = MockConfigEntry(domain=DOMAIN, data=USER_INPUT, options=DB_OPTIONS, unique_id="0000000001")
     entry.add_to_hass(hass)
+    fake_spot.session_rights = True  # the database read path needs the user's rights list
     with patch("custom_components.variovent.pyvariovent.db.SpotDatabase.read", new=read):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -404,7 +406,7 @@ async def test_polling_uses_the_database(hass: HomeAssistant, fake_spot) -> None
     async def read(self, uids=None):  # noqa: ANN001
         return await db.read(uids)
 
-    entry = await _setup_with_database(hass, read)
+    entry = await _setup_with_database(hass, fake_spot, read)
     assert entry.state is ConfigEntryState.LOADED
     assert db.asked
     assert not any(m == "lueftungsgeraeteReadRange" for m, _ in fake_spot.calls)
@@ -416,7 +418,7 @@ async def test_database_failure_falls_back_without_reauth(hass: HomeAssistant, f
     async def read(self, uids=None):  # noqa: ANN001
         raise DatabaseAuthError("access denied for user")
 
-    entry = await _setup_with_database(hass, read)
+    entry = await _setup_with_database(hass, fake_spot, read)
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.last_update_success
     assert any(m == "lueftungsgeraeteReadRange" for m, _ in fake_spot.calls)
@@ -432,7 +434,7 @@ async def test_diagnostics_hide_the_database_password(hass: HomeAssistant, fake_
     async def read(self, uids=None):  # noqa: ANN001
         return await db.read(uids)
 
-    entry = await _setup_with_database(hass, read)
-    diag = await async_get_config_entry_diagnostics(hass, entry)
+    entry = await _setup_with_database(hass, fake_spot, read)
+    diag =await async_get_config_entry_diagnostics(hass, entry)
     assert "dbsecret" not in str(diag) and "reader" not in str(diag)
     assert diag["read_path"] == "database"
