@@ -235,6 +235,9 @@ class SpotDatabase:
                 return self._snapshot(cur, uids)
         except pymysql.err.MySQLError as err:
             raise DatabaseError(f"database read failed: {err.args[-1]}") from err
+        except (KeyError, ValueError, TypeError, ArithmeticError) as err:
+            # unexpected rows or columns (other schema, odd value): the web app is still there
+            raise DatabaseError(f"database content not understood: {type(err).__name__}: {err}") from err
         finally:
             conn.close()
 

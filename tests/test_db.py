@@ -217,6 +217,50 @@ def test_snapshot_only_returns_permitted_devices() -> None:
     assert all(unbox(d.fields[11]) == 1 for d in snap.devices)  # total count of the visible list
 
 
+class FakeConnection:
+    def __init__(self, tables: dict[str, list[dict]]) -> None:
+        self.cursor_ = FakeCursor(tables)
+        self.closed = False
+
+    def cursor(self) -> "FakeConnection":
+        return self
+
+    def __enter__(self) -> FakeCursor:
+        return self.cursor_
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _break_missing_column(tables: dict[str, list[dict]]) -> None:
+    del tables["params"][0]["lueftungsgeraete_uid"]
+
+
+def _break_bad_number(tables: dict[str, list[dict]]) -> None:
+    tables["devices"][0]["bezeichnung"] = "x"
+    tables["params"][0]["filterwechselintervall"] = "not a number"
+
+
+def _break_bad_bytes(tables: dict[str, list[dict]]) -> None:
+    tables["devices"][0]["bezeichnung"] = b"\xff\xfe"
+
+
+@pytest.mark.parametrize("break_it", [_break_missing_column, _break_bad_number, _break_bad_bytes])
+def test_unexpected_content_is_a_database_error(break_it) -> None:
+    """Whatever the rows hold, a bad read must end in the web app fallback, not an unexpected error."""
+    tables = _tables()
+    break_it(tables)
+    conn = FakeConnection(tables)
+    db = SpotDatabase("192.0.2.10", "reader", "pw")
+    with patch.object(db, "_connect", return_value=conn):
+        with pytest.raises(DatabaseError):
+            db._read(None)
+    assert conn.closed
+
+
 @pytest.mark.parametrize(
     ("code", "error"), [(1045, DatabaseAuthError), (1044, DatabaseAuthError), (2003, DatabaseUnreachable)]
 )
