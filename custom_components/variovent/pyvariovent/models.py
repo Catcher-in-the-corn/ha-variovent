@@ -78,6 +78,25 @@ class R:
     SCHEDULE = 24  # wochenplan_zeitplan (may edit the weekly schedule)
 
 
+class UR:
+    """Indices in UserRechte (general user rights, UserSession field 20). Names from docs/field-names.md."""
+
+    ACKNOWLEDGE_MESSAGES = 2  # fehler_meldungen_quitieren (delete messages, reset the filter counter)
+
+
+class FM:
+    """Indices in Fehlermeldung (a spot message). Names from docs/field-names.md."""
+
+    CODE = 1  # fehlercode
+    VENTILATOR_UID = 2  # lueftungsgeraet_uid
+    SERIAL = 3  # seriennr (independent cross-check of the device assignment)
+    UID = 5  # uid
+    ACKNOWLEDGEABLE = 6  # wegquitierbar (1 = the user may delete it)
+
+
+FILTER_CHANGE_MESSAGE = "FILTERWECHSEL"
+
+
 class LG:
     """Indices in Lueftungsgeraet (15 fields). Names from docs/field-names.md."""
 
@@ -599,3 +618,4 @@ class SpotData:
     error_count: int | None
     firmware: str | None
     radio_firmware: str | None  # mk_version: version of the radio program DuoSpot (installed, not "available")
+    read_path: str = "web_app"  # where this snapshot came from: "database" or "web_app"

@@ -222,6 +222,54 @@ set mode is `wochenplan`, else field 26.
 | 21 | `wizard_ist_aktiv` | Short |
 | 22 | `wizard_step` | Integer |
 
+## UserRechte (18 fields)
+
+General user rights (`UserSession.user_rechte`, field 20); 1 = allowed. Verified against a live
+ADMINISTRATOR session (`uid`, `user_uid` and the rights list at 9, 11, 10).
+`fehler_meldungen_quitieren` (2) is the right the server checks (`== 1`) before deleting a message
+and before resetting a ventilator's operating-hours counter.
+
+| idx | field | type |
+|----:|-------|------|
+| 0 | `fehler_email` | Short |
+| 1 | `fehler_meldungen` | Short |
+| 2 | `fehler_meldungen_quitieren` | Short |
+| 3 | `lueftungsgeraete_check_alle` | Short |
+| 4 | `lueftungsgeraete_uncheck_alle` | Short |
+| 5 | `lueftungsgeraete_verwalten` | Short |
+| 6 | `lueftungsgeraete_verwalten_add` | Short |
+| 7 | `lueftungsgeraete_verwalten_delete` | Short |
+| 8 | `totalCount` | Integer |
+| 9 | `uid` | Integer |
+| 10 | `user_rechte_lg_liste` | Vector<UserRechteLueftungsgeraete> |
+| 11 | `user_uid` | Long |
+| 12 | `user_verwalten` | Short |
+| 13 | `user_verwalten_add` | Short |
+| 14 | `user_verwalten_delete` | Short |
+| 15 | `wohneinheiten_verwalten` | Short |
+| 16 | `wohneinheiten_verwalten_add` | Short |
+| 17 | `wohneinheiten_verwalten_delete` | Short |
+
+## Fehlermeldung (9 fields)
+
+A spot message (`fehlermeldungenReadRange`). Field names and types from the server class
+(`javap -p ...shared.Fehlermeldung`), ordered alphabetically like every DTO here; the decoder
+layout in `layouts.py` agrees (strings at 0, 1, 3, 7). Not yet cross-checked against a live message (the spot had none on 6.12.), so `reset_filter` deletes a message only if both `lueftungsgeraet_uid` and `seriennr` name the device. `wegquitierbar` = 1: the user may acknowledge (delete) it. The web UI,
+when acknowledging a `FILTERWECHSEL` message, deletes it (`fehlermeldungLoeschen(uid)`) and then
+resets the ventilator's counter (`lueftungsgeraeteBetriebsstundenzaehlerReset(lueftungsgeraet_uid)`).
+
+| idx | field | type |
+|----:|-------|------|
+| 0 | `bezeichnung` | String |
+| 1 | `fehlercode` | String |
+| 2 | `lueftungsgeraet_uid` | Integer |
+| 3 | `seriennr` | String |
+| 4 | `totalCount` | Integer |
+| 5 | `uid` | Integer |
+| 6 | `wegquitierbar` | Short |
+| 7 | `wohneinheit_bezeichnung` | String |
+| 8 | `zeitstempel` | Date |
+
 ## UserRechteLueftungsgeraete (25 fields)
 
 | idx | field | type |

@@ -24,7 +24,7 @@ from .gwt import (
 )
 from .gwt import unbox
 from .layouts import PKG
-from .models import R, OperatingMode, ScheduleSlot, SpotData, SpotInfo, Ventilator
+from .models import FILTER_CHANGE_MESSAGE, FM, R, UR, OperatingMode, ScheduleSlot, SpotData, SpotInfo, Ventilator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -189,12 +189,12 @@ class VarioventClient:
     async def read_error_count(self) -> Any:
         return await self.call("fehlermeldungenReadCount")
 
-    async def read_errors(self, count: int = 50) -> Any:
+    async def read_errors(self, count: int = 50, start: int = 0) -> Any:
         return await self.call(
             "fehlermeldungenReadRange",
             (SIG_STRING, "DATUM"),
             (SIG_BOOLEAN, False),
-            (SIG_INTEGER, JInteger(0)),
+            (SIG_INTEGER, JInteger(start)),
             (SIG_INTEGER, JInteger(count)),
         )
 
@@ -245,7 +245,9 @@ class VarioventClient:
             raise DatabaseError("the session has no per-device rights, reading via the web app")
         snapshot = await self.database.read(set(rights))
         ventilators = {v.uid: v for v in (self._ventilator(d) for d in snapshot.devices)}
-        return SpotData(ventilators, snapshot.error_count, snapshot.firmware, snapshot.radio_firmware)
+        return SpotData(
+            ventilators, snapshot.error_count, snapshot.firmware, snapshot.radio_firmware, read_path="database"
+        )
 
     async def _fetch_from_web_app(self) -> SpotData:
         devices = find_all(await self.read_devices(), "Lueftungsgeraet")
@@ -288,10 +290,72 @@ class VarioventClient:
             for r in find_all(self.user_session.fields[SESSION_RIGHTS], "UserRechteLueftungsgeraete")
         }
 
+    @property
+    def may_acknowledge_messages(self) -> bool:
+        """The user's general right to acknowledge messages (UserRechte.fehler_meldungen_quitieren).
+
+        The server checks it before deleting a message and before resetting a filter counter.
+        Unknown (no session, no UserRechte) counts as not allowed.
+        """
+        if self.user_session is None:
+            return False
+        rights = self.user_session.fields[SESSION_RIGHTS]
+        if not isinstance(rights, GwtObject) or rights.name != "UserRechte":
+            return False
+        return unbox(rights.fields[UR.ACKNOWLEDGE_MESSAGES]) == 1
+
     def _ventilator(self, raw: GwtObject) -> Ventilator:
         v = Ventilator(raw)
         v.rights = self._rights().get(v.uid)
         return v
+
+    async def reset_filter(self, uid: int) -> int:
+        """Filter changed: do what the web UI does when a filter-change message is acknowledged.
+
+        Deletes the ventilator's acknowledgeable FILTERWECHSEL messages, then resets its
+        operating-hours counter (the web UI's filter button in the device list does only the
+        reset; without a message both are the same). Returns the number of deleted messages.
+        """
+        if not self.may_acknowledge_messages:
+            raise VariventError("the user may not acknowledge messages (right fehler_meldungen_quitieren)")
+        # The message layout has not been seen on a live message yet (docs/field-names.md), so
+        # the device assignment is checked twice: by uid and by serial number. A message that
+        # does not match on both is left alone rather than risking deleting another device's.
+        serial = (await self._fresh(uid)).serial
+        # Read every page before deleting anything (deleting shifts the ranges).
+        page_size = 200
+        found: list[int] = []
+        read = 0
+        for start in range(0, 100 * page_size, page_size):
+            page = find_all(await self.read_errors(count=page_size, start=start), "Fehlermeldung")
+            read += len(page)
+            found += [
+                unbox(m.fields[FM.UID])
+                for m in page
+                if unbox(m.fields[FM.VENTILATOR_UID]) == uid
+                and str(m.fields[FM.SERIAL] or "") == serial
+                and str(m.fields[FM.CODE] or "").upper() == FILTER_CHANGE_MESSAGE
+                and unbox(m.fields[FM.ACKNOWLEDGEABLE]) == 1
+            ]
+            if len(page) < page_size:
+                break
+        else:
+            raise VariventError("too many messages to search for the filter message")
+        # The spot's own count (verified live) is a subset of the list. If fewer messages were
+        # read than it counts, the paging did not work: do not claim the message does not exist.
+        total = unbox(result_value(await self.read_error_count(), MR_INT))
+        if isinstance(total, int) and total > read:
+            raise VariventError(f"read only {read} of {total} messages; filter message not reset")
+        # Overlapping pages (paging semantics not verified live) must not delete a message twice.
+        found = list(dict.fromkeys(found))
+        # Same order as the web UI: delete, then reset. If the reset fails after the delete, the
+        # message is gone but the counter is not reset; pressing again only resets (no message).
+        deleted = 0
+        for message_uid in found:
+            await self.call("fehlermeldungLoeschen", (SIG_INTEGER, JInteger(message_uid)))
+            deleted += 1
+        await self.call("lueftungsgeraeteBetriebsstundenzaehlerReset", (SIG_INTEGER, JInteger(uid)))
+        return deleted
 
     async def set_fan_level(self, uid: int, level: int) -> None:
         """Set a fan level; switches to a manual mode first if needed.

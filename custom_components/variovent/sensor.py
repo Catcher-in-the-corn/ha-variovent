@@ -147,6 +147,14 @@ SPOT_SENSORS: tuple[SpotSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: d.radio_firmware,
     ),
+    SpotSensorDescription(
+        key="read_path",
+        translation_key="read_path",
+        device_class=SensorDeviceClass.ENUM,
+        options=["database", "web_app"],
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.read_path,
+    ),
 )
 
 

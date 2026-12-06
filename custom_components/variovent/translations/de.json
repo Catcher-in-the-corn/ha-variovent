@@ -150,6 +150,13 @@
       },
       "radio_firmware": {
         "name": "Version Funkprogramm"
+      },
+      "read_path": {
+        "name": "Datenquelle",
+        "state": {
+          "database": "Datenbank",
+          "web_app": "Web-App"
+        }
       }
     },
     "binary_sensor": {
@@ -192,6 +199,11 @@
     "calendar": {
       "schedule": {
         "name": "Wochenplan"
+      }
+    },
+    "button": {
+      "filter_changed": {
+        "name": "Filter gewechselt"
       }
     }
   },

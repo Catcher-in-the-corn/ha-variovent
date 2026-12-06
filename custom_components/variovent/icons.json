@@ -1,0 +1,13 @@
+{
+  "entity": {
+    "button": {
+      "filter_changed": {"default": "mdi:air-filter"}
+    },
+    "sensor": {
+      "read_path": {
+        "default": "mdi:database-arrow-right",
+        "state": {"web_app": "mdi:web"}
+      }
+    }
+  }
+}
