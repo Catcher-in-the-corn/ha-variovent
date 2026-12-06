@@ -31,6 +31,7 @@ class FakeSpot:
         self.session_rights = False  # the login session carries a rights list (every right granted)
         self.acknowledge_right = 1  # UserRechte.fehler_meldungen_quitieren in that session
         self.messages: list[tuple[int, int, str, int]] = []  # (uid, ventilator uid, code, wegquitierbar)
+        self.count_follows_messages = False  # fehlermeldungenReadCount = len(messages), not the fixture value
         self.message_serials: dict[int, str] = {}  # message uid -> serial override (default: the device's)
 
     def _session(self) -> Any:
@@ -94,7 +95,8 @@ class FakeSpot:
                 for d in find_all(parse_response(_load("devices")), "Lueftungsgeraet")
             }
             items = []
-            for uid, lg_uid, code, ack in self.messages:
+            start, count = int(params[2][1]), int(params[3][1])  # (sort, descending, start, count)
+            for uid, lg_uid, code, ack in self.messages[start : start + count]:
                 fields: list[Any] = [None] * 9  # Fehlermeldung (docs/field-names.md)
                 fields[1], fields[2], fields[5], fields[6] = code, JInteger(lg_uid), JInteger(uid), JShort(ack)
                 fields[3] = self.message_serials.get(uid, serials.get(lg_uid))
@@ -114,6 +116,11 @@ class FakeSpot:
             for device in params[0][1].items:
                 self.schedules[device.fields[12]] = device.fields[6].fields[54]
         result = parse_response(_load(responses.get(method, "ping")))
+        if method == "fehlermeldungenReadCount" and self.count_follows_messages:
+            from custom_components.variovent.pyvariovent.client import MR_INT
+            from custom_components.variovent.pyvariovent.gwt import JInteger
+
+            result.fields[MR_INT] = JInteger(len(self.messages))
         if method in ("lueftungsgeraeteReadRange", "lueftungsgeraeteReadByUids") and self.schedules:
             from custom_components.variovent.pyvariovent.client import find_all
 

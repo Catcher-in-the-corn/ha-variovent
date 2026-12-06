@@ -18,6 +18,11 @@ RESET = "lueftungsgeraeteBetriebsstundenzaehlerReset"
 DELETE = "fehlermeldungLoeschen"
 
 
+@pytest.fixture(autouse=True)
+def _count_matches_messages(fake_spot) -> None:  # noqa: ANN001
+    fake_spot.count_follows_messages = True
+
+
 def _writes(spot) -> list[tuple[str, int]]:  # noqa: ANN001
     return [(m, int(p[0][1])) for m, p in spot.calls if m in (RESET, DELETE)]
 
@@ -62,6 +67,29 @@ async def test_reset_filter_keeps_a_message_whose_serial_does_not_match(fake_spo
     await client.login()
     assert await client.reset_filter(4) == 1
     assert _writes(fake_spot) == [(DELETE, 18), (RESET, 4)]
+    await client.close()
+
+
+async def test_reset_filter_finds_a_message_beyond_the_first_page(fake_spot) -> None:
+    fake_spot.session_rights = True
+    fake_spot.messages = [(1000 + i, 6, "RAUCHALARM", 1) for i in range(450)] + [(17, 4, "FILTERWECHSEL", 1)]
+    client = VarioventClient("192.0.2.10", "admin", "secret")
+    await client.login()
+    assert await client.reset_filter(4) == 1
+    assert _writes(fake_spot) == [(DELETE, 17), (RESET, 4)]
+    await client.close()
+
+
+async def test_reset_filter_refuses_when_not_all_messages_could_be_read(fake_spot) -> None:
+    """If the spot counts more messages than were read, do not reset on an incomplete search."""
+    fake_spot.session_rights = True
+    fake_spot.messages = [(17, 4, "FILTERWECHSEL", 1)]
+    fake_spot.count_follows_messages = False  # the fixture counts more messages than the list holds
+    client = VarioventClient("192.0.2.10", "admin", "secret")
+    await client.login()
+    with pytest.raises(VariventError):
+        await client.reset_filter(4)
+    assert _writes(fake_spot) == []
     await client.close()
 
 

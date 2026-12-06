@@ -189,12 +189,12 @@ class VarioventClient:
     async def read_error_count(self) -> Any:
         return await self.call("fehlermeldungenReadCount")
 
-    async def read_errors(self, count: int = 50) -> Any:
+    async def read_errors(self, count: int = 50, start: int = 0) -> Any:
         return await self.call(
             "fehlermeldungenReadRange",
             (SIG_STRING, "DATUM"),
             (SIG_BOOLEAN, False),
-            (SIG_INTEGER, JInteger(0)),
+            (SIG_INTEGER, JInteger(start)),
             (SIG_INTEGER, JInteger(count)),
         )
 
@@ -322,16 +322,34 @@ class VarioventClient:
         # the device assignment is checked twice: by uid and by serial number. A message that
         # does not match on both is left alone rather than risking deleting another device's.
         serial = (await self._fresh(uid)).serial
-        deleted = 0
-        for m in find_all(await self.read_errors(count=200), "Fehlermeldung"):
-            if (
-                unbox(m.fields[FM.VENTILATOR_UID]) == uid
+        # Read every page before deleting anything (deleting shifts the ranges).
+        page_size = 200
+        found: list[int] = []
+        read = 0
+        for start in range(0, 100 * page_size, page_size):
+            page = find_all(await self.read_errors(count=page_size, start=start), "Fehlermeldung")
+            read += len(page)
+            found += [
+                unbox(m.fields[FM.UID])
+                for m in page
+                if unbox(m.fields[FM.VENTILATOR_UID]) == uid
                 and str(m.fields[FM.SERIAL] or "") == serial
                 and str(m.fields[FM.CODE] or "").upper() == FILTER_CHANGE_MESSAGE
                 and unbox(m.fields[FM.ACKNOWLEDGEABLE]) == 1
-            ):
-                await self.call("fehlermeldungLoeschen", (SIG_INTEGER, JInteger(unbox(m.fields[FM.UID]))))
-                deleted += 1
+            ]
+            if len(page) < page_size:
+                break
+        else:
+            raise VariventError("too many messages to search for the filter message")
+        # The spot's own count (verified live) is a subset of the list. If fewer messages were
+        # read than it counts, the paging did not work: do not claim the message does not exist.
+        total = unbox(result_value(await self.read_error_count(), MR_INT))
+        if isinstance(total, int) and total > read:
+            raise VariventError(f"read only {read} of {total} messages; filter message not reset")
+        deleted = 0
+        for message_uid in found:
+            await self.call("fehlermeldungLoeschen", (SIG_INTEGER, JInteger(message_uid)))
+            deleted += 1
         await self.call("lueftungsgeraeteBetriebsstundenzaehlerReset", (SIG_INTEGER, JInteger(uid)))
         return deleted
 
