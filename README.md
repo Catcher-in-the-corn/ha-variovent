@@ -17,7 +17,7 @@ Per ventilator (DUO-Live, DUO-Smart, MONO-Smart, Silent variants):
 | Select *Fan level* | 0–4 |
 | Sensors | temperature (2nd temperature on DUO-Live), humidity, air quality (value + good/moderate/poor), active operating mode, hours until filter change, operating hours, radio signal |
 | Binary sensors | filter change due, fault |
-| Button *Filter changed* | after changing the filter: acknowledges the filter-change message and resets the counter, as the spot's web interface does when you acknowledge that message. Only offered when the spot user may acknowledge messages. Pressing it acts immediately – add a confirmation in your dashboard (`confirmation: true` in the tap action) |
+| Button *Filter changed* | after changing the filter: acknowledges the filter-change message and resets the counter, as the spot's web interface does when you acknowledge that message. Only offered when the spot user may acknowledge messages. Pressing it acts immediately – add a confirmation in your dashboard (`confirmation: true` in the tap action). If the spot refuses the reset after the message was deleted, press again: without a message it only resets the counter |
 | Calendar *Weekly schedule* | the spot's weekly schedule (up to 5 time slots per day with mode and fan level) as calendar events; full plan in the attribute `schedule` |
 | Numbers (configuration) | settings of the operating modes, as in the spot's settings dialogs: *humidity extraction* (raise level above X %, by N levels, exhaust air above Y %, back below Z %), *air quality* (raise level above X, back below Y), *exhaust air* (leave below X % humidity), *party* (duration, fan level) |
 

@@ -346,6 +346,10 @@ class VarioventClient:
         total = unbox(result_value(await self.read_error_count(), MR_INT))
         if isinstance(total, int) and total > read:
             raise VariventError(f"read only {read} of {total} messages; filter message not reset")
+        # Overlapping pages (paging semantics not verified live) must not delete a message twice.
+        found = list(dict.fromkeys(found))
+        # Same order as the web UI: delete, then reset. If the reset fails after the delete, the
+        # message is gone but the counter is not reset; pressing again only resets (no message).
         deleted = 0
         for message_uid in found:
             await self.call("fehlermeldungLoeschen", (SIG_INTEGER, JInteger(message_uid)))
