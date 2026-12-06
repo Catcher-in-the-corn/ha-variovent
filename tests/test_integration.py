@@ -363,6 +363,17 @@ async def test_options_store_a_working_database_user(hass: HomeAssistant, fake_s
     assert db.asked and entry.runtime_data.client.database is not None
 
 
+async def test_options_mask_the_database_password(hass: HomeAssistant, fake_spot) -> None:
+    from homeassistant.helpers.selector import TextSelector, TextSelectorType
+
+    entry = await _setup(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = {str(k): v for k, v in result["data_schema"].schema.items()}
+    selector = schema["db_password"]
+    assert isinstance(selector, TextSelector)
+    assert selector.config["type"] == TextSelectorType.PASSWORD
+
+
 async def test_options_report_a_refused_database_user(hass: HomeAssistant, fake_spot) -> None:
     entry = await _setup(hass)
     with patch(

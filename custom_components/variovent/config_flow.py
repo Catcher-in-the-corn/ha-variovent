@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .pyvariovent import (
     AuthError,
@@ -200,7 +201,7 @@ class VarioventOptionsFlow(OptionsFlow):
                 ): str,
                 vol.Optional(
                     CONF_DB_PASSWORD, description={"suggested_value": options.get(CONF_DB_PASSWORD, "")}
-                ): str,
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
                 vol.Optional(CONF_DB_PORT, default=options.get(CONF_DB_PORT, DEFAULT_DB_PORT)): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=65535)
                 ),
