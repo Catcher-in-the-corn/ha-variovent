@@ -29,12 +29,14 @@ class FakeSpot:
         self.schedules: dict[int, Any] = {}  # uid -> stored liste_zeitplaene (written by the integration)
         self.discard_schedule = False  # accept schedule writes but keep the old values (seen live)
         self.session_rights = False  # the login session carries a rights list (every right granted)
+        self.acknowledge_right = 1  # UserRechte.fehler_meldungen_quitieren in that session
+        self.messages: list[tuple[int, int, str, int]] = []  # (uid, ventilator uid, code, wegquitierbar)
 
     def _session(self) -> Any:
         from custom_components.variovent.pyvariovent.client import SESSION_RIGHTS, find_all
         from custom_components.variovent.pyvariovent.gwt import GwtObject, JInteger, JList, parse_response
         from custom_components.variovent.pyvariovent.layouts import PKG
-        from custom_components.variovent.pyvariovent.models import LG, R
+        from custom_components.variovent.pyvariovent.models import LG, R, UR
 
         session: list[Any] = [None] * 23
         if self.session_rights:
@@ -43,7 +45,11 @@ class FakeSpot:
                 fields: list[Any] = [JInteger(1)] * 25  # every right allowed
                 fields[R.UID] = device.fields[LG.UID]
                 rights.append(GwtObject(PKG + "UserRechteLueftungsgeraete/1048840838", fields))
-            session[SESSION_RIGHTS] = JList(rights)
+            # UserRechte (docs/field-names.md): 18 fields, per-device rights list at 10
+            general: list[Any] = [JInteger(1)] * 18
+            general[UR.ACKNOWLEDGE_MESSAGES] = JInteger(self.acknowledge_right)
+            general[10] = JList(rights)
+            session[SESSION_RIGHTS] = GwtObject(PKG + "UserRechte/4230333573", general)
         return GwtObject(PKG + "UserSession/2592594343", session)
 
     async def raw_call(self, client, service, method: str, params):  # noqa: ANN001
@@ -75,6 +81,18 @@ class FakeSpot:
             fields: list[Any] = [None] * 18
             fields[0], fields[1], fields[10] = "DUO-LiveSpot Lueftung", "X-Serie", "0000000001"
             return GwtObject(PKG + "Raspberrypi/1348886694", fields)
+        if method == "fehlermeldungenReadRange":
+            from custom_components.variovent.pyvariovent.gwt import JInteger, JList, JShort
+
+            items = []
+            for uid, lg_uid, code, ack in self.messages:
+                fields: list[Any] = [None] * 9  # Fehlermeldung (docs/field-names.md)
+                fields[1], fields[2], fields[5], fields[6] = code, JInteger(lg_uid), JInteger(uid), JShort(ack)
+                items.append(GwtObject(PKG + "Fehlermeldung/4068454655", fields))
+            return JList(items)
+        if method == "fehlermeldungLoeschen":
+            uid = int(params[0][1])
+            self.messages = [m for m in self.messages if not (m[0] == uid and m[3] == 1)]
         responses = {
             "checkSpotIstDa": "ping",
             "lueftungsgeraeteReadRange": "devices",

@@ -46,7 +46,7 @@ async def async_get_config_entry_diagnostics(
     return {
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "options": async_redact_data(dict(entry.options), TO_REDACT),
-        "read_path": "database" if client.database is not None and client.database_error is None else "web app",
+        "read_path": "database" if data.read_path == "database" else "web app",
         "database_error": _redact_text(client.database_error, entry),
         "firmware": data.firmware,
         "radio_firmware": data.radio_firmware,

@@ -26,6 +26,7 @@ from .entity import legacy_spot_identifier, spot_device_info, spot_identifier
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
     Platform.CALENDAR,
     Platform.FAN,
     Platform.NUMBER,

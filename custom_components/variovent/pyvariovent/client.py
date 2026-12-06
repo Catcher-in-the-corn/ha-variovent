@@ -24,7 +24,7 @@ from .gwt import (
 )
 from .gwt import unbox
 from .layouts import PKG
-from .models import R, OperatingMode, ScheduleSlot, SpotData, SpotInfo, Ventilator
+from .models import FILTER_CHANGE_MESSAGE, FM, R, UR, OperatingMode, ScheduleSlot, SpotData, SpotInfo, Ventilator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -245,7 +245,9 @@ class VarioventClient:
             raise DatabaseError("the session has no per-device rights, reading via the web app")
         snapshot = await self.database.read(set(rights))
         ventilators = {v.uid: v for v in (self._ventilator(d) for d in snapshot.devices)}
-        return SpotData(ventilators, snapshot.error_count, snapshot.firmware, snapshot.radio_firmware)
+        return SpotData(
+            ventilators, snapshot.error_count, snapshot.firmware, snapshot.radio_firmware, read_path="database"
+        )
 
     async def _fetch_from_web_app(self) -> SpotData:
         devices = find_all(await self.read_devices(), "Lueftungsgeraet")
@@ -288,10 +290,45 @@ class VarioventClient:
             for r in find_all(self.user_session.fields[SESSION_RIGHTS], "UserRechteLueftungsgeraete")
         }
 
+    @property
+    def may_acknowledge_messages(self) -> bool:
+        """The user's general right to acknowledge messages (UserRechte.fehler_meldungen_quitieren).
+
+        The server checks it before deleting a message and before resetting a filter counter.
+        Unknown (no session, no UserRechte) counts as not allowed.
+        """
+        if self.user_session is None:
+            return False
+        rights = self.user_session.fields[SESSION_RIGHTS]
+        if not isinstance(rights, GwtObject) or rights.name != "UserRechte":
+            return False
+        return unbox(rights.fields[UR.ACKNOWLEDGE_MESSAGES]) == 1
+
     def _ventilator(self, raw: GwtObject) -> Ventilator:
         v = Ventilator(raw)
         v.rights = self._rights().get(v.uid)
         return v
+
+    async def reset_filter(self, uid: int) -> int:
+        """Filter changed: do what the web UI does when a filter-change message is acknowledged.
+
+        Deletes the ventilator's acknowledgeable FILTERWECHSEL messages, then resets its
+        operating-hours counter (the web UI's filter button in the device list does only the
+        reset; without a message both are the same). Returns the number of deleted messages.
+        """
+        if not self.may_acknowledge_messages:
+            raise VariventError("the user may not acknowledge messages (right fehler_meldungen_quitieren)")
+        deleted = 0
+        for m in find_all(await self.read_errors(count=200), "Fehlermeldung"):
+            if (
+                unbox(m.fields[FM.VENTILATOR_UID]) == uid
+                and str(m.fields[FM.CODE] or "").upper() == FILTER_CHANGE_MESSAGE
+                and unbox(m.fields[FM.ACKNOWLEDGEABLE]) == 1
+            ):
+                await self.call("fehlermeldungLoeschen", (SIG_INTEGER, JInteger(unbox(m.fields[FM.UID]))))
+                deleted += 1
+        await self.call("lueftungsgeraeteBetriebsstundenzaehlerReset", (SIG_INTEGER, JInteger(uid)))
+        return deleted
 
     async def set_fan_level(self, uid: int, level: int) -> None:
         """Set a fan level; switches to a manual mode first if needed.

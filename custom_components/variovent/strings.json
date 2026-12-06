@@ -150,6 +150,13 @@
       },
       "radio_firmware": {
         "name": "Radio program version"
+      },
+      "read_path": {
+        "name": "Data source",
+        "state": {
+          "database": "Database",
+          "web_app": "Web app"
+        }
       }
     },
     "binary_sensor": {
@@ -192,6 +199,11 @@
     "calendar": {
       "schedule": {
         "name": "Weekly schedule"
+      }
+    },
+    "button": {
+      "filter_changed": {
+        "name": "Filter changed"
       }
     }
   },
