@@ -30,7 +30,7 @@ Action `variovent.set_schedule` replaces the slots of the chosen weekdays (targe
 ```yaml
 action: variovent.set_schedule
 target:
-  entity_id: calendar.zimmer_tim_tims_zimmer_wochenplan
+  entity_id: calendar.bedroom_weekly_schedule
 data:
   weekdays: [sa, so]
   slots:
