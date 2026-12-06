@@ -285,10 +285,22 @@ async def test_schedule_calendar(hass: HomeAssistant, fake_spot) -> None:
         blocking=True, return_response=True,
     )
     events = result[cal]["events"]
-    assert [e["summary"] for e in events] == ["Normalbetrieb · Stufe 0", "Normalbetrieb · Stufe 1", "Normalbetrieb · Stufe 0"]
+    assert [e["summary"] for e in events] == ["Normal · level 0", "Normal · level 1", "Normal · level 0"]
     # local time of the configured zone, whatever it is
     assert events[1]["start"].startswith("2026-11-30T06:00:00")
     assert events[2]["end"].startswith("2026-12-01T00:00:00")
+
+
+async def test_schedule_event_titles_follow_the_language(hass: HomeAssistant, fake_spot) -> None:
+    hass.config.language = "de"
+    await _setup(hass)
+    cal = _calendar_of(hass, "fan.raum_1")
+    result = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": cal, "start_date_time": "2026-11-30T00:00:00", "end_date_time": "2026-12-01T00:00:00"},
+        blocking=True, return_response=True,
+    )
+    assert [e["summary"] for e in result[cal]["events"]][1] == "Normalbetrieb · Stufe 1"
 
 
 async def test_set_schedule_sends_only_the_schedule(hass: HomeAssistant, fake_spot) -> None:

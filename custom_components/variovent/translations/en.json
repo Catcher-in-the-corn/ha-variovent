@@ -201,6 +201,9 @@
     },
     "invalid_schedule": {
       "message": "Invalid weekly schedule: {error}"
+    },
+    "schedule_slot": {
+      "message": "{mode} · level {level}"
     }
   },
   "services": {

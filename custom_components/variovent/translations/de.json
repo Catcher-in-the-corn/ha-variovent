@@ -201,6 +201,9 @@
     },
     "invalid_schedule": {
       "message": "Ungültiger Wochenplan: {error}"
+    },
+    "schedule_slot": {
+      "message": "{mode} · Stufe {level}"
     }
   },
   "services": {

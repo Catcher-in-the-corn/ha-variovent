@@ -13,6 +13,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .pyvariovent.models import SCHEDULE_SLOTS, WEEKDAYS, ScheduleSlot, Ventilator
@@ -52,12 +53,34 @@ async def async_setup_entry(
     )
 
 
-def _summary(slot: ScheduleSlot) -> str:
-    label = MODE_LABELS.get(slot.mode, slot.mode)
-    return label if slot.mode == "aus" else f"{label} · Stufe {slot.level}"
+# Event title with a fan level; the translated version is "exceptions.schedule_slot" in strings.json
+# (the exceptions category is the one that holds message templates with placeholders).
+DEFAULT_SLOT_FORMAT = "{mode} · Stufe {level}"
 
 
-def _events_of_day(day: date, slots: list[ScheduleSlot]) -> list[CalendarEvent]:
+async def _async_titles(hass: HomeAssistant) -> tuple[dict[str, str], str]:
+    """Mode names and slot title template in the language of Home Assistant.
+
+    The mode names are the ones of the operating mode select; the German constants only
+    remain as the fallback for a missing translation.
+    """
+    entity = await async_get_translations(hass, hass.config.language, "entity", {DOMAIN})
+    exceptions = await async_get_translations(hass, hass.config.language, "exceptions", {DOMAIN})
+    modes = {
+        mode: entity.get(f"component.{DOMAIN}.entity.select.mode.state.{mode}", label)
+        for mode, label in MODE_LABELS.items()
+    }
+    return modes, exceptions.get(f"component.{DOMAIN}.exceptions.schedule_slot.message", DEFAULT_SLOT_FORMAT)
+
+
+def _summary(slot: ScheduleSlot, modes: dict[str, str], slot_format: str) -> str:
+    label = modes.get(slot.mode, slot.mode)
+    return label if slot.mode == "aus" else slot_format.format(mode=label, level=slot.level)
+
+
+def _events_of_day(
+    day: date, slots: list[ScheduleSlot], modes: dict[str, str], slot_format: str
+) -> list[CalendarEvent]:
     events = []
     for slot in slots:
         start = datetime.combine(day, datetime.strptime(slot.start, "%H:%M").time(), dt_util.get_default_time_zone())
@@ -65,7 +88,7 @@ def _events_of_day(day: date, slots: list[ScheduleSlot]) -> list[CalendarEvent]:
             end = datetime.combine(day + timedelta(days=1), datetime.min.time(), dt_util.get_default_time_zone())
         else:
             end = datetime.combine(day, datetime.strptime(slot.end, "%H:%M").time(), dt_util.get_default_time_zone())
-        events.append(CalendarEvent(start=start, end=end, summary=_summary(slot)))
+        events.append(CalendarEvent(start=start, end=end, summary=_summary(slot, modes, slot_format)))
     return events
 
 
@@ -76,6 +99,12 @@ class ScheduleCalendar(VarioventEntity, CalendarEntity):
 
     def __init__(self, coordinator, uid: int) -> None:
         super().__init__(coordinator, uid, "schedule")
+        self._modes = dict(MODE_LABELS)
+        self._slot_format = DEFAULT_SLOT_FORMAT
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._modes, self._slot_format = await _async_titles(self.hass)
 
     def _events(self, start: datetime, end: datetime) -> list[CalendarEvent]:
         v = self.ventilator
@@ -85,7 +114,7 @@ class ScheduleCalendar(VarioventEntity, CalendarEntity):
         events: list[CalendarEvent] = []
         day = dt_util.as_local(start).date() - timedelta(days=1)
         while day <= dt_util.as_local(end).date():
-            events += _events_of_day(day, schedule[WEEKDAYS[day.weekday()]])
+            events += _events_of_day(day, schedule[WEEKDAYS[day.weekday()]], self._modes, self._slot_format)
             day += timedelta(days=1)
         return [e for e in events if e.end > start and e.start < end]
 
