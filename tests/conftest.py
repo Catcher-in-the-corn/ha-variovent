@@ -31,6 +31,7 @@ class FakeSpot:
         self.session_rights = False  # the login session carries a rights list (every right granted)
         self.acknowledge_right = 1  # UserRechte.fehler_meldungen_quitieren in that session
         self.messages: list[tuple[int, int, str, int]] = []  # (uid, ventilator uid, code, wegquitierbar)
+        self.message_serials: dict[int, str] = {}  # message uid -> serial override (default: the device's)
 
     def _session(self) -> Any:
         from custom_components.variovent.pyvariovent.client import SESSION_RIGHTS, find_all
@@ -84,10 +85,19 @@ class FakeSpot:
         if method == "fehlermeldungenReadRange":
             from custom_components.variovent.pyvariovent.gwt import JInteger, JList, JShort
 
+            from custom_components.variovent.pyvariovent.client import find_all
+            from custom_components.variovent.pyvariovent.gwt import unbox
+            from custom_components.variovent.pyvariovent.models import LG
+
+            serials = {
+                unbox(d.fields[LG.UID]): d.fields[LG.SERIAL]
+                for d in find_all(parse_response(_load("devices")), "Lueftungsgeraet")
+            }
             items = []
             for uid, lg_uid, code, ack in self.messages:
                 fields: list[Any] = [None] * 9  # Fehlermeldung (docs/field-names.md)
                 fields[1], fields[2], fields[5], fields[6] = code, JInteger(lg_uid), JInteger(uid), JShort(ack)
+                fields[3] = self.message_serials.get(uid, serials.get(lg_uid))
                 items.append(GwtObject(PKG + "Fehlermeldung/4068454655", fields))
             return JList(items)
         if method == "fehlermeldungLoeschen":

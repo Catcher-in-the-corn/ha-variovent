@@ -89,6 +89,7 @@ class FM:
 
     CODE = 1  # fehlercode
     VENTILATOR_UID = 2  # lueftungsgeraet_uid
+    SERIAL = 3  # seriennr (independent cross-check of the device assignment)
     UID = 5  # uid
     ACKNOWLEDGEABLE = 6  # wegquitierbar (1 = the user may delete it)
 

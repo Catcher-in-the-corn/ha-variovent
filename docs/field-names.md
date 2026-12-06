@@ -253,7 +253,7 @@ and before resetting a ventilator's operating-hours counter.
 ## Fehlermeldung (9 fields)
 
 A spot message (`fehlermeldungenReadRange`). Order matches the decoder layout in `layouts.py`
-(strings at 0, 1, 3, 7); not yet cross-checked against a live message (the spot had none on 6.12.). `wegquitierbar` = 1: the user may acknowledge (delete) it. The web UI,
+(strings at 0, 1, 3, 7); not yet cross-checked against a live message (the spot had none on 6.12.), so `reset_filter` deletes a message only if both `lueftungsgeraet_uid` and `seriennr` name the device. `wegquitierbar` = 1: the user may acknowledge (delete) it. The web UI,
 when acknowledging a `FILTERWECHSEL` message, deletes it (`fehlermeldungLoeschen(uid)`) and then
 resets the ventilator's counter (`lueftungsgeraeteBetriebsstundenzaehlerReset(lueftungsgeraet_uid)`).
 

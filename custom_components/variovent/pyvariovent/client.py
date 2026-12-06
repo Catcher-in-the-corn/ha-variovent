@@ -318,10 +318,15 @@ class VarioventClient:
         """
         if not self.may_acknowledge_messages:
             raise VariventError("the user may not acknowledge messages (right fehler_meldungen_quitieren)")
+        # The message layout has not been seen on a live message yet (docs/field-names.md), so
+        # the device assignment is checked twice: by uid and by serial number. A message that
+        # does not match on both is left alone rather than risking deleting another device's.
+        serial = (await self._fresh(uid)).serial
         deleted = 0
         for m in find_all(await self.read_errors(count=200), "Fehlermeldung"):
             if (
                 unbox(m.fields[FM.VENTILATOR_UID]) == uid
+                and str(m.fields[FM.SERIAL] or "") == serial
                 and str(m.fields[FM.CODE] or "").upper() == FILTER_CHANGE_MESSAGE
                 and unbox(m.fields[FM.ACKNOWLEDGEABLE]) == 1
             ):

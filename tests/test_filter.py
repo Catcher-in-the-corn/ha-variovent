@@ -53,6 +53,36 @@ async def test_reset_filter_does_what_the_web_ui_does(fake_spot) -> None:
     await client.close()
 
 
+async def test_reset_filter_keeps_a_message_whose_serial_does_not_match(fake_spot) -> None:
+    """The layout of a live message is unverified: uid and serial must both name the device."""
+    fake_spot.session_rights = True
+    fake_spot.messages = [(17, 4, "FILTERWECHSEL", 1), (18, 4, "FILTERWECHSEL", 1)]
+    fake_spot.message_serials = {17: "SOME-OTHER-DEVICE"}
+    client = VarioventClient("192.0.2.10", "admin", "secret")
+    await client.login()
+    assert await client.reset_filter(4) == 1
+    assert _writes(fake_spot) == [(DELETE, 18), (RESET, 4)]
+    await client.close()
+
+
+def test_fehlermeldung_wire_form() -> None:
+    """A message as the spot sends it (hand-written, anonymized) decodes to the documented indices."""
+    from custom_components.variovent.pyvariovent.gwt import SIG_DATE, SIG_INTEGER, SIG_SHORT, parse_response
+    from custom_components.variovent.pyvariovent.layouts import PKG
+    from custom_components.variovent.pyvariovent.models import FM
+
+    sig = PKG + "Fehlermeldung/4068454655"
+    strings = [sig, SIG_INTEGER, SIG_SHORT, SIG_DATE, "Filterwechsel", "FILTERWECHSEL", "SN-TEST-4", "WE 1"]
+    # read order (the reader walks the array backwards): sig, then the 9 fields in wire order
+    read_order = [1, 5, 6, 2, 4, 7, 2, 1, 2, 17, 3, 1, 8, 4, 0]
+    body = "//OK[" + ",".join(map(str, reversed(read_order))) + ",[" + ",".join(f'"{s}"' for s in strings) + "],0,7]"
+    m = parse_response(body)
+    assert m.fields[FM.CODE] == "FILTERWECHSEL"
+    assert (m.fields[FM.VENTILATOR_UID], m.fields[FM.UID], m.fields[FM.ACKNOWLEDGEABLE]) == (4, 17, 1)
+    assert m.fields[FM.SERIAL] == "SN-TEST-4"
+    assert m.fields[4] == 1  # totalCount, not the uid
+
+
 async def test_reset_filter_without_message_only_resets(fake_spot) -> None:
     fake_spot.session_rights = True
     client = VarioventClient("192.0.2.10", "admin", "secret")
