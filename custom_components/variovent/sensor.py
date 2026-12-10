@@ -19,7 +19,9 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .pyvariovent.models import (
@@ -164,12 +166,39 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    entities: list[SensorEntity] = [SpotSensor(coordinator, d) for d in SPOT_SENSORS]
-    for uid, v in coordinator.data.ventilators.items():
-        entities += [
-            VentilatorSensor(coordinator, uid, d) for d in VENTILATOR_SENSORS if d.exists_fn(v)
-        ]
-    async_add_entities(entities)
+    registry = er.async_get(hass)
+    known = {
+        e.unique_id
+        for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if e.domain == SENSOR_DOMAIN
+    }
+    added: set[str] = set()
+
+    def new_sensors() -> list[SensorEntity]:
+        # A device that is switched off reports some sensors as empty (temperatur2 = 0),
+        # so judging only the first poll would drop them for good. A sensor is created when
+        # its value shows up, or at once when it existed before (it then stays unavailable
+        # while the device is off, rule 6).
+        entities: list[SensorEntity] = []
+        if coordinator.data is None:
+            return entities
+        for uid, v in coordinator.data.ventilators.items():
+            for d in VENTILATOR_SENSORS:
+                unique_id = f"{v.serial}_{d.key}"
+                if unique_id in added or not (d.exists_fn(v) or unique_id in known):
+                    continue
+                added.add(unique_id)
+                entities.append(VentilatorSensor(coordinator, uid, d))
+        return entities
+
+    async_add_entities([SpotSensor(coordinator, d) for d in SPOT_SENSORS] + new_sensors())
+
+    @callback
+    def _add_late_sensors() -> None:
+        if late := new_sensors():
+            async_add_entities(late)
+
+    entry.async_on_unload(coordinator.async_add_listener(_add_late_sensors))
 
 
 class VentilatorSensor(VarioventEntity, SensorEntity):
